@@ -1,0 +1,49 @@
+---
+import { SITE } from '@/config/site';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="mt-20 border-t border-slate-200/80 bg-white/50 dark:border-slate-800/80 dark:bg-slate-950/40">
+  <div class="mx-auto flex max-w-5xl flex-col items-start justify-between gap-4 px-4 py-8 text-sm text-slate-500 sm:flex-row sm:items-center sm:px-6 lg:px-8 dark:text-slate-400">
+    <div class="space-y-1">
+      <p class="font-medium text-slate-700 dark:text-slate-300">
+        &copy; {year} {SITE.name}
+      </p>
+      <p class="font-mono text-xs text-slate-500 dark:text-slate-500">
+        Built with Astro, Tailwind CSS &amp; KaTeX &middot; Deployed via GitHub Pages
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium">
+      <a
+        href={SITE.links.github}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="transition hover:text-sky-600 dark:hover:text-sky-400"
+      >
+        GitHub
+      </a>
+      <a
+        href={SITE.links.linkedin}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="transition hover:text-sky-600 dark:hover:text-sky-400"
+      >
+        LinkedIn
+      </a>
+      <a
+        href={`mailto:${SITE.links.email}`}
+        class="transition hover:text-sky-600 dark:hover:text-sky-400"
+      >
+        Email
+      </a>
+      <a
+        href="/about"
+        class="transition hover:text-sky-600 dark:hover:text-sky-400"
+      >
+        CV &amp; Bio
+      </a>
+    </div>
+  </div>
+</footer>

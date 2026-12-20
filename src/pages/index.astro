@@ -1,0 +1,179 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import ProjectCard from '@/components/ProjectCard.astro';
+import { SITE } from '@/config/site';
+
+const allProjects = await getCollection('projects');
+const featuredProjects = allProjects
+  .filter((p) => p.data.featured)
+  .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+
+const capabilities = [
+  {
+    code: '01',
+    title: 'Fluid Mechanics & Heat Transfer',
+    description:
+      'Boundary-layer theory, viscous incompressible flows, laminar-to-turbulent transition, and convective thermal management.',
+  },
+  {
+    code: '02',
+    title: 'Numerical Solvers & Verification',
+    description:
+      'Shooting methods (RK45 + Brent), finite-difference BVP solvers, and automated benchmark suites against analytical solutions.',
+  },
+  {
+    code: '03',
+    title: 'Scientific Python & Web Labs',
+    description:
+      'Object-oriented Python architectures (NumPy/SciPy/Matplotlib), reproducible Jupyter notebooks, and browser-ready parametric explorers.',
+  },
+];
+---
+
+<BaseLayout title={SITE.title} description={SITE.shortBio}>
+  <!-- Hero Section -->
+  <section class="bg-engineering-grid relative overflow-hidden border-b border-slate-200/80 dark:border-slate-800/80">
+    <div class="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
+      <div class="max-w-3xl">
+        <div class="inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/90 px-3 py-1 font-mono text-xs text-slate-600 shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-300">
+          <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+          <span>{SITE.headline}</span>
+        </div>
+
+        <h1 class="mt-6 text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl dark:text-white">
+          {SITE.name}
+        </h1>
+
+        <p class="mt-5 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
+          {SITE.shortBio}
+        </p>
+
+        <!-- Primary & Quick Links -->
+        <div class="mt-8 flex flex-wrap items-center gap-3">
+          <a
+            href="/projects"
+            class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+          >
+            Explore Projects
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+          </a>
+
+          <a
+            href="/about"
+            class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+          >
+            About &amp; CV
+          </a>
+        </div>
+
+        <!-- Quick Contact Bar -->
+        <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-200/90 pt-6 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+          <a
+            href={SITE.links.github}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+          >
+            <span class="text-slate-400 dark:text-slate-600">01/</span> GitHub &nearr;
+          </a>
+          <a
+            href={SITE.links.linkedin}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+          >
+            <span class="text-slate-400 dark:text-slate-600">02/</span> LinkedIn &nearr;
+          </a>
+          <a
+            href={`mailto:${SITE.links.email}`}
+            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+          >
+            <span class="text-slate-400 dark:text-slate-600">03/</span> {SITE.links.email}
+          </a>
+          <a
+            href="/about#cv"
+            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+          >
+            <span class="text-slate-400 dark:text-slate-600">04/</span> CV (PDF)
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Core Engineering Pillars -->
+  <section class="mx-auto max-w-5xl px-4 pt-14 sm:px-6 lg:px-8">
+    <div class="grid gap-4 sm:grid-cols-3">
+      {
+        capabilities.map((item) => (
+          <div class="rounded-2xl border border-slate-200/80 bg-white/80 p-5 dark:border-slate-800/90 dark:bg-slate-900/50">
+            <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400">
+              {item.code}
+            </span>
+            <h2 class="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {item.title}
+            </h2>
+            <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+              {item.description}
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  <!-- Featured Projects -->
+  <section class="mx-auto max-w-5xl px-4 pt-16 sm:px-6 lg:px-8">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+          Selected Work
+        </p>
+        <h2 class="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+          Featured Engineering Projects
+        </h2>
+      </div>
+      <a
+        href="/projects"
+        class="text-sm font-medium text-sky-600 transition hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+      >
+        View all projects &rarr;
+      </a>
+    </div>
+
+    <div class="mt-8 grid gap-6 lg:grid-cols-1">
+      {featuredProjects.map((project) => <ProjectCard project={project} />)}
+    </div>
+  </section>
+
+  <!-- Interactive Architecture Roadmap Callout -->
+  <section class="mx-auto max-w-5xl px-4 pt-16 sm:px-6 lg:px-8">
+    <div class="rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900/60">
+      <div class="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+        <div class="max-w-2xl">
+          <span class="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+            <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
+            Roadmap · Interactive Web Simulators
+          </span>
+          <h2 class="mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Built for live parametric exploration in the browser
+          </h2>
+          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            Every case study is structured around Astro islands and typed simulation schemas, ready to host
+            real-time interactive sliders powered by Plotly.js / ECharts over precomputed Python datasets or
+            in-browser Pyodide solvers.
+          </p>
+        </div>
+        <a
+          href="/projects/laminar-thermal-flat-plate#interactive-lab"
+          class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 font-mono text-xs font-medium text-slate-800 transition hover:border-sky-500/60 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-sky-300"
+        >
+          Inspect Phase 2 Lab Slot &rarr;
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
