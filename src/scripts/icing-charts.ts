@@ -180,7 +180,7 @@ export function drawIcingChart(
     const sc = xMin + ((xMax - xMin) * i) / nVTicks;
     ctx.fillText(sc.toFixed(2), toX(sc), padT + plotH + 13);
   }
-  ctx.fillText('s / c  (− Intradós  |  + Extradós)', padL + plotW * 0.5, height - 6);
+  ctx.fillText('s / c  (− Lower  |  + Upper)', padL + plotW * 0.5, height - 6);
 
   const d = payload.distributions;
 
@@ -314,11 +314,11 @@ export function drawIcingChart(
     ctx.font = '9px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.fillStyle = pal.impLower;
-    ctx.fillText('— n(s) congelación', padL + 6, padT + 12);
+    ctx.fillText('— n(s) freezing', padL + 6, padT + 12);
     ctx.fillStyle = pal.impUpper;
     ctx.fillText(`— q_ips [kW/m²]`, padL + 6, padT + 24);
     ctx.fillStyle = pal.textMuted;
-    ctx.fillText(`— h_c (máx ${hcMax.toFixed(0)} W/m²K)`, padL + 6, padT + 36);
+    ctx.fillText(`— h_c (max ${hcMax.toFixed(0)} W/m²K)`, padL + 6, padT + 36);
   }
 
   // Synchronized vertical hover probe line

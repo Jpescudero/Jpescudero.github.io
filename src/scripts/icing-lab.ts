@@ -147,7 +147,7 @@ function initIcingLab() {
 
     // Toggle button states
     setToggleStyle(btnZoom, zoomMode === 'full');
-    btnZoom.textContent = zoomMode === 'full' ? 'Zoom LE' : 'Perfil completo';
+    btnZoom.textContent = zoomMode === 'full' ? 'LE Zoom' : 'Full Airfoil';
     setToggleStyle(btnStream, showStreamlines);
     setToggleStyle(btnTraj, showTrajectories);
     setToggleStyle(btnRunback, showRunback);
@@ -172,29 +172,29 @@ function initIcingLab() {
   function updateValidityBanner(mach: number) {
     const warnings: string[] = [];
     if (mach > 0.35) {
-      warnings.push(`M = ${mach.toFixed(2)} > 0.35 (efectos de compresibilidad no modelados)`);
+      warnings.push(`M = ${mach.toFixed(2)} > 0.35 (compressibility effects not modeled)`);
     }
     if (Math.abs(inputs.alpha_deg) > 9.0) {
-      warnings.push(`|α| = ${Math.abs(inputs.alpha_deg).toFixed(1)}° > 9° (riesgo de separación inviscida)`);
+      warnings.push(`|α| = ${Math.abs(inputs.alpha_deg).toFixed(1)}° > 9° (inviscid separation risk)`);
     }
     if (inputs.mvd_um > 50.0) {
-      warnings.push(`MVD = ${inputs.mvd_um.toFixed(0)} µm > 50 µm (fuera del Apéndice C: gotas grandes SLD)`);
+      warnings.push(`MVD = ${inputs.mvd_um.toFixed(0)} µm > 50 µm (outside Appendix C: SLD regime)`);
     }
     if (
       payload &&
       payload.summary.regime === 'Glaze' &&
       payload.summary.max_thickness_mm / (inputs.chord_m * 1000) > 0.025
     ) {
-      warnings.push('cuernos gruesos en glaze (separación real tras el hielo no resuelta)');
+      warnings.push('thick glaze horns (real separation behind ice not resolved)');
     }
 
     if (warnings.length > 0) {
       validityDot.style.backgroundColor = '#e88d55';
-      validityText.textContent = `Límite del modelo: ${warnings.join(' · ')}.`;
+      validityText.textContent = `Model limit: ${warnings.join(' · ')}.`;
     } else {
       validityDot.style.backgroundColor = '#65c18c';
       validityText.textContent =
-        'Dominio válido: flujo potencial adherido, M ≤ 0.35, |α| ≤ 9°, MVD ≤ 50 µm (Apéndice C).';
+        'Valid domain: attached potential flow, M ≤ 0.35, |α| ≤ 9°, MVD ≤ 50 µm (Appendix C).';
     }
   }
 
@@ -226,15 +226,22 @@ function initIcingLab() {
     }
   }
 
+  const formatRegime = (r: string): string => {
+    if (r === 'Sin congelación') return 'No Icing';
+    if (r === 'Mixto') return 'Mixed';
+    return r;
+  };
+
   function updateTelemetry(p: IcingWorkerPayload) {
     const s = p.summary;
-    regimeBadge.textContent = s.regime;
-    kpiRegime.textContent = `${s.regime} (${s.n_stag.toFixed(2)})`;
+    const regimeLabel = formatRegime(s.regime);
+    regimeBadge.textContent = regimeLabel;
+    kpiRegime.textContent = `${regimeLabel} (${s.n_stag.toFixed(2)})`;
     kpiLimits.textContent = `${(s.s_lower * 1000).toFixed(1)} / ${(s.s_upper * 1000).toFixed(1)}`;
     kpiThick.textContent = `${s.max_thickness_mm.toFixed(2)} mm`;
     kpiMass.textContent = `${s.total_frozen_mass_kg_m.toFixed(3)} kg/m`;
     kpiIps.textContent = `${s.p_ips_total_kw_m.toFixed(2)} kW/m`;
-    timingEl.textContent = `${p.timing.t_total_ms.toFixed(0)} ms · ${p.contours.length - 1} capa${p.contours.length - 1 === 1 ? '' : 's'}`;
+    timingEl.textContent = `${p.timing.t_total_ms.toFixed(0)} ms · ${p.contours.length - 1} layer${p.contours.length - 1 === 1 ? '' : 's'}`;
     updateValidityBanner(s.mach);
   }
 
@@ -321,7 +328,7 @@ function initIcingLab() {
     if (msg.type === 'error') {
       statusBadge.textContent = 'ERROR';
       validityDot.style.backgroundColor = '#ef6b6b';
-      validityText.textContent = `Error del solver: ${msg.message}`;
+      validityText.textContent = `Solver error: ${msg.message}`;
       return;
     }
     payload = msg.payload;
@@ -384,7 +391,7 @@ function initIcingLab() {
       datPanel.classList.add('hidden');
       dispatchSolve(false);
     } catch (err) {
-      datError.textContent = err instanceof Error ? err.message : 'Formato .dat inválido.';
+      datError.textContent = err instanceof Error ? err.message : 'Invalid .dat format.';
     }
   });
 

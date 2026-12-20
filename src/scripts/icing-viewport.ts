@@ -266,7 +266,7 @@ export function drawIcingViewport(
     ctx.fillStyle = pal.textMuted;
     ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('Calculando flujo y trayectorias...', width * 0.5, height * 0.5);
+    ctx.fillText('Computing flow & trajectories...', width * 0.5, height * 0.5);
     return xf;
   }
 
@@ -488,7 +488,7 @@ export function drawIcingViewport(
   ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.textAlign = 'left';
   ctx.fillText(
-    `${opts.zoomMode === 'le' ? 'LE Zoom (−14%..+24% c)' : 'Full Airfoil'} · α=${opts.alphaDeg.toFixed(1)}° · Capas=${contours.length - 1}`,
+    `${opts.zoomMode === 'le' ? 'LE Zoom (−14%..+24% c)' : 'Full Airfoil'} · α=${opts.alphaDeg.toFixed(1)}° · Layers=${contours.length - 1}`,
     10,
     16
   );

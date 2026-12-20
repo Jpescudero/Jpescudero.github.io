@@ -536,6 +536,233 @@ function mountAirfoilCardPreview(canvas: HTMLCanvasElement) {
   });
 }
 
+function mountIcingCardPreview(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w = 0;
+  let h = 0;
+  let isVisible = true;
+  let hovered = false;
+  let rafId: number | null = null;
+  let phase = 0;
+
+  // NACA 0012 leading-edge coordinates (dense around nose for smooth zoom)
+  const nPts = 64;
+  const xs = new Float64Array(nPts);
+  const yt = new Float64Array(nPts);
+  for (let i = 0; i < nPts; i++) {
+    const beta = (Math.PI * i) / (nPts - 1);
+    const x = 0.5 * (1 - Math.cos(beta));
+    xs[i] = x;
+    yt[i] =
+      (0.12 / 0.2) *
+      (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x * x * x - 0.1015 * x * x * x * x);
+  }
+
+  // Supercooled droplet lanes approaching the leading edge
+  const droplets = Array.from({ length: 48 }, (_, i) => ({
+    s: (i * 0.6180339) % 1,
+    lane: -1 + (2 * (i % 12)) / 11,
+  }));
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    w = rect.width;
+    h = rect.height;
+    canvas.width = Math.max(1, Math.floor(w * dpr));
+    canvas.height = Math.max(1, Math.floor(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onEnter = () => { hovered = true; };
+  const onLeave = () => { hovered = false; };
+  const parentCard = canvas.closest('[data-project-card]') || canvas;
+  parentCard.addEventListener('pointerenter', onEnter);
+  parentCard.addEventListener('pointerleave', onLeave);
+  window.addEventListener('resize', resize, { passive: true });
+
+  const visObserver = new IntersectionObserver(
+    (entries) => { isVisible = entries[0]?.isIntersecting ?? true; },
+    { threshold: 0.05 }
+  );
+  visObserver.observe(canvas);
+
+  const draw = (dt: number) => {
+    if (w === 0 || h === 0) return;
+    const isDark = document.documentElement.classList.contains('dark');
+    const pal = getCardPalette();
+    const glazeStroke = isDark ? '#56ccf2' : '#0284c7';
+    const glazeFill = isDark ? 'rgba(56, 189, 248, 0.34)' : 'rgba(2, 132, 199, 0.28)';
+    const rimeFill = isDark ? 'rgba(226, 241, 252, 0.72)' : 'rgba(241, 248, 255, 0.92)';
+    const rimeStroke = isDark ? '#bae6fd' : '#38bdf8';
+    const dropColor = isDark ? 'rgba(125, 211, 252, 0.85)' : 'rgba(2, 132, 199, 0.78)';
+
+    if (!reducedMotion) phase += dt * (hovered ? 0.95 : 0.48);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle engineering grid
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i++) {
+      const gy = (i / 4) * h;
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+    for (let i = 1; i <= 5; i++) {
+      const gx = (i / 6) * w;
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+    }
+
+    // Zoomed leading-edge coordinate transform
+    const scale = Math.min(w * 2.15, h * 3.15);
+    const ox = w * 0.46;
+    const oy = h * 0.52;
+    const toPx = (ax: number, ay: number): [number, number] => [ox + ax * scale, oy - ay * scale];
+
+    // Smooth breathing accretion factor across multi-step growth
+    const grow = reducedMotion ? 0.82 : 0.52 + 0.48 * (0.5 + 0.5 * Math.sin(phase * 0.65 - 0.8));
+
+    // Faint streamlines deflecting around the nose
+    ctx.strokeStyle = pal.hydroStroke;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 1;
+    const streamY = [-0.13, -0.095, -0.06, -0.03, 0.03, 0.06, 0.095, 0.13];
+    for (const y0 of streamY) {
+      ctx.beginPath();
+      for (let k = 0; k <= 34; k++) {
+        const ax = -0.24 + (k / 34) * 0.54;
+        const sign = y0 >= 0 ? 1 : -1;
+        const deflect = ax > -0.1 ? Math.max(0, 0.052 * Math.tanh((ax + 0.1) * 8.5)) / (1 + Math.abs(y0) * 14) : 0;
+        const ay = y0 + sign * deflect;
+        const [px, py] = toPx(ax, ay);
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Animated supercooled droplets (ballistic impingement vs deflected)
+    const speed = hovered ? 0.52 : 0.34;
+    for (const d of droplets) {
+      if (dt > 0 && !reducedMotion) {
+        d.s = (d.s + dt * speed) % 1;
+      }
+      const y0 = d.lane * 0.115;
+      const isHit = Math.abs(y0) < 0.055;
+      const sMax = isHit ? 0.46 : 1.0;
+      const sNow = Math.min(d.s, sMax);
+      const ax = -0.24 + sNow * 0.54;
+      const sign = y0 >= 0 ? 1 : -1;
+      // Droplets carry inertia, so they deflect less than streamlines
+      const deflect =
+        !isHit && ax > -0.05
+          ? 0.036 * Math.tanh((ax + 0.05) * 6.5) / (1 + Math.abs(y0) * 12)
+          : 0.008 * Math.max(0, ax + 0.12);
+      const ay = y0 + sign * deflect;
+      const [px, py] = toPx(ax, ay);
+      const [tx, ty] = toPx(ax - 0.018, ay);
+      ctx.strokeStyle = dropColor;
+      ctx.globalAlpha = isHit && d.s > sMax ? Math.max(0, 1 - (d.s - sMax) * 6) : 0.78;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(px, py); ctx.stroke();
+      ctx.fillStyle = dropColor;
+      ctx.beginPath(); ctx.arc(px, py, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Helper to draw concentric multi-step ice layer silhouette around LE
+    const drawIceLayer = (layerScale: number, hornAmp: number, fill: string, stroke: string, lw: number) => {
+      ctx.beginPath();
+      const m = 48;
+      for (let i = 0; i <= m; i++) {
+        const theta = -Math.PI * 0.62 + (i / m) * Math.PI * 1.24;
+        const horn = Math.exp(-Math.pow((Math.abs(theta) - 0.62) / 0.28, 2)) * hornAmp;
+        const rBase = 0.018 + 0.056 * layerScale + horn * layerScale;
+        const ax = -Math.cos(theta) * rBase + 0.044 * Math.pow(Math.sin(theta), 2);
+        const ay = Math.sin(theta) * (0.048 + 0.024 * layerScale + horn * 0.75 * layerScale);
+        const [px, py] = toPx(ax, ay);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    };
+
+    // Outer multi-step glaze horns (layers 4, 3, 2) + rime inner core (layer 1)
+    drawIceLayer(grow * 1.0, 0.028, glazeFill, glazeStroke, 1.6);
+    drawIceLayer(grow * 0.72, 0.018, isDark ? 'rgba(56, 189, 248, 0.22)' : 'rgba(56, 189, 248, 0.2)', glazeStroke, 1.0);
+    drawIceLayer(grow * 0.42, 0.006, rimeFill, rimeStroke, 1.1);
+
+    // Clean NACA 0012 leading-edge body (drawn on top of inner ice root)
+    ctx.beginPath();
+    let started = false;
+    for (let i = nPts - 1; i >= 0; i--) {
+      if (xs[i] > 0.35) continue;
+      const [px, py] = toPx(xs[i], -yt[i]);
+      if (!started) {
+        ctx.moveTo(px, py);
+        started = true;
+      } else {
+        ctx.lineTo(px, py);
+      }
+    }
+    for (let i = 0; i < nPts; i++) {
+      if (xs[i] > 0.35) continue;
+      const [px, py] = toPx(xs[i], yt[i]);
+      ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = pal.plateFill;
+    ctx.fill();
+    ctx.strokeStyle = pal.plateStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Subtle live telemetry readout
+    const tSec = Math.round(60 + grow * 300);
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.label;
+    ctx.fillText(`NACA 0012 · MVD=25 µm · t=${tSec}s`, 14, h - 14);
+  };
+
+  let last = performance.now();
+  draw(0);
+  if (!reducedMotion) {
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!isVisible || document.hidden) return;
+      draw(dt);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  const themeObserver = new MutationObserver(() => draw(0));
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  cleanups.push(() => {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    parentCard.removeEventListener('pointerenter', onEnter);
+    parentCard.removeEventListener('pointerleave', onLeave);
+    window.removeEventListener('resize', resize);
+    visObserver.disconnect();
+    themeObserver.disconnect();
+  });
+}
+
 function initCardFlowPreviews() {
   while (cleanups.length) {
     cleanups.pop()?.();
@@ -545,6 +772,9 @@ function initCardFlowPreviews() {
   });
   document.querySelectorAll<HTMLCanvasElement>('canvas[data-flow-preview="airfoil"]').forEach((c) => {
     mountAirfoilCardPreview(c);
+  });
+  document.querySelectorAll<HTMLCanvasElement>('canvas[data-flow-preview="icing"]').forEach((c) => {
+    mountIcingCardPreview(c);
   });
 }
 

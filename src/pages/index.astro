@@ -4,20 +4,38 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import ProjectCard from '@/components/ProjectCard.astro';
 import { SITE } from '@/config/site';
 
-const allProjects = await getCollection('projects');
-const featuredProjects = allProjects
-  .filter((p) => p.data.featured)
-  .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+const allProjects = (await getCollection('projects')).sort(
+  (a, b) => b.data.date.getTime() - a.data.date.getTime()
+);
+const featuredOnly = allProjects.filter((p) => p.data.featured);
+const MIN_SELECTED_PROJECTS = 5;
+const featuredProjects =
+  featuredOnly.length >= MIN_SELECTED_PROJECTS
+    ? featuredOnly
+    : [
+        ...featuredOnly,
+        ...allProjects.filter((p) => !p.data.featured),
+      ].slice(0, MIN_SELECTED_PROJECTS);
+
+const liveSimulators = allProjects
+  .filter((p) => p.data.interactiveLab?.phase === 'live' && p.data.status !== 'coming-soon')
+  .map((p) => ({
+    slug: p.id.replace(/\.(md|mdx)$/, ''),
+    title: p.data.title,
+    domain: p.data.domain,
+  }));
 ---
 
 <BaseLayout title={SITE.title} description={SITE.shortBio}>
   <!-- Hero Section with Interactive Potential-Flow Streamline Canvas -->
-  <section class="relative overflow-hidden border-b border-[var(--border)]">
-    <canvas
-      id="aero-canvas"
-      aria-hidden="true"
-      class="pointer-events-none absolute inset-0 h-full w-full opacity-90"
-    ></canvas>
+  <section class="relative border-b border-[var(--border)]">
+    <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+      <canvas
+        id="aero-canvas"
+        aria-hidden="true"
+        class="h-full w-full opacity-90"
+      ></canvas>
+    </div>
 
     <div class="relative z-10 mx-auto flex min-h-[78vh] max-w-6xl flex-col justify-between px-4 py-16 sm:px-6 sm:py-24 lg:px-10">
       <!-- Top Architectural Telemetry Bar -->
@@ -55,17 +73,70 @@ const featuredProjects = allProjects
 
         <!-- Primary & Secondary Editorial CTAs -->
         <div class="mt-10 flex flex-wrap items-center gap-4" data-hero-fade>
-          <a
-            href="/projects/laminar-thermal-flat-plate"
-            data-magnetic
-            data-cursor-label="SIMULATE"
-            class="btn-primary"
-          >
-            <span>Open Live Simulator</span>
-            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
-            </svg>
-          </a>
+          <div class="relative" data-sim-launcher>
+            <button
+              type="button"
+              id="sim-launcher-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="sim-launcher-menu"
+              data-magnetic
+              data-cursor-label="SIMULATE"
+              class="btn-primary cursor-pointer"
+            >
+              <span>Open Live Simulator</span>
+              <svg
+                id="sim-launcher-chevron"
+                class="h-3.5 w-3.5 transition-transform duration-200"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="m6 9 6 6 6-6" stroke-linecap="square"></path>
+              </svg>
+            </button>
+
+            <div
+              id="sim-launcher-menu"
+              role="menu"
+              aria-labelledby="sim-launcher-btn"
+              class="hidden absolute left-0 z-30 mt-2 w-[min(90vw,24rem)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-xl backdrop-blur-sm"
+            >
+              <div class="border-b border-[var(--border)] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
+                Choose a live simulator ({liveSimulators.length})
+              </div>
+              {liveSimulators.map((sim, idx) => (
+                <a
+                  href={`/projects/${sim.slug}`}
+                  role="menuitem"
+                  data-cursor-label="LAUNCH"
+                  class="group flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3 transition-colors last:border-b-0 hover:bg-[var(--bg-subtle)]"
+                >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="font-mono text-[10px] text-[var(--fg-muted)]">
+                        {String(idx + 1).padStart(2, '0')} //
+                      </span>
+                      <span class="truncate font-display text-xs font-medium uppercase tracking-[0.1em] text-[var(--fg)]">
+                        {sim.title}
+                      </span>
+                    </div>
+                    <p class="mt-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
+                      {sim.domain}
+                    </p>
+                  </div>
+                  <span
+                    class="mt-0.5 shrink-0 font-mono text-xs text-[var(--fg-muted)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-[var(--fg)]"
+                    aria-hidden="true"
+                  >
+                    &rarr;
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
 
           <a
             href="/projects"
@@ -153,4 +224,55 @@ const featuredProjects = allProjects
       {featuredProjects.map((project, index) => <ProjectCard project={project} index={index} />)}
     </div>
   </section>
+
+  <script is:inline>
+    (() => {
+      let outsideHandler = null;
+      let keyHandler = null;
+
+      const initSimLauncher = () => {
+        const root = document.querySelector('[data-sim-launcher]');
+        const btn = document.getElementById('sim-launcher-btn');
+        const menu = document.getElementById('sim-launcher-menu');
+        const chevron = document.getElementById('sim-launcher-chevron');
+        if (!root || !btn || !menu) return;
+        if (btn.dataset.bound === 'true') return;
+        btn.dataset.bound = 'true';
+
+        const setOpen = (open) => {
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          menu.classList.toggle('hidden', !open);
+          if (chevron) chevron.classList.toggle('rotate-180', open);
+        };
+
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const isOpen = btn.getAttribute('aria-expanded') === 'true';
+          setOpen(!isOpen);
+        });
+
+        menu.querySelectorAll('a').forEach((link) => {
+          link.addEventListener('click', () => setOpen(false));
+        });
+
+        if (outsideHandler) document.removeEventListener('click', outsideHandler);
+        outsideHandler = (e) => {
+          if (!root.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener('click', outsideHandler);
+
+        if (keyHandler) document.removeEventListener('keydown', keyHandler);
+        keyHandler = (e) => {
+          if (e.key === 'Escape') setOpen(false);
+        };
+        document.addEventListener('keydown', keyHandler);
+      };
+
+      initSimLauncher();
+      if (!window.__simLauncherListenerBound) {
+        window.__simLauncherListenerBound = true;
+        document.addEventListener('astro:page-load', initSimLauncher);
+      }
+    })();
+  </script>
 </BaseLayout>

@@ -1,19 +1,20 @@
 ---
-title: "2D Airfoil Icing & Accretion Lab"
+title: "2D Incompressible Airfoil Icing & Accretion Lab"
 subtitle: "Hess–Smith Potential Flow · RK4 Droplet Trajectories · Rough 1D Messinger · Multi-step IPS"
-summary: "Simulador interactivo 2D de engelamiento y acreción de hielo sobre perfiles aerodinámicos ejecutado íntegramente en el navegador mediante un port fiel en TypeScript + Web Worker de Jpescudero/ice-simulator. Cierra la progresión didáctica: placa plana → perfil 2D y capa límite → engelamiento 2D y órdenes de magnitud IPS."
+summary: "Interactive 2D airfoil icing and ice-accretion simulator running entirely in the browser via a faithful TypeScript + Web Worker port of Jpescudero/ice-simulator. Completes the didactic sequence: flat plate → 2D airfoil & boundary layer → 2D icing & IPS sizing."
 date: 2026-12-21
 featured: true
 status: "finished"
 domain: "Icing & Thermal Protection"
 tags:
+  - "Incompressible"
   - "Aerodynamics"
   - "Icing"
   - "Thermal"
   - "IPS"
   - "Live Simulator"
 coverImage: "/images/projects/airfoil-icing/cover.svg"
-coverAlt: "Simulación 2D de engelamiento y acreción multi-paso sobre borde de ataque de un perfil aerodinámico"
+coverAlt: "2D multi-step icing and ice accretion simulation on an airfoil leading edge"
 repoUrl: "https://github.com/Jpescudero/ice-simulator"
 notebookUrl: "https://github.com/Jpescudero/ice-simulator/blob/main/web_contract/PORTING_SPEC.md"
 metrics:
@@ -27,8 +28,8 @@ metrics:
     value: "Hess–Smith + Messinger"
 interactiveLab:
   id: "airfoil-icing"
-  title: "Simulador 2D de Engelamiento y Acreción"
-  description: "Genera perfiles NACA 4 dígitos o pega un archivo Selig .dat, explora regímenes Rime, Mixto, Glaze y Sin congelación en 1–4 capas multi-paso, inspecciona beta(s), espesor de hielo, fracción de congelación n(s), h_c(s) rugoso y potencia antihielo running-wet q_ips."
+  title: "2D Airfoil Icing & Accretion Simulator"
+  description: "Generate 4-digit NACA airfoils or paste a Selig .dat file, explore Rime, Mixed, Glaze, and No-Icing regimes across 1–4 multi-step layers, and inspect beta(s), ice thickness, freezing fraction n(s), rough h_c(s), and running-wet anti-icing heat flux q_ips."
   phase: "live"
   engine: "ts-solver"
   parameters:
@@ -50,30 +51,30 @@ interactiveLab:
       unit: "mm"
 ---
 
-## Progresión didáctica del portfolio
+## Portfolio Didactic Progression
 
-Este laboratorio cierra la secuencia física de tres simuladores interactivos ejecutados en cliente:
+This laboratory completes the physical sequence of three client-side interactive simulators:
 
-1. **Placa plana (`BoundaryLayerLab`)**: capas límite laminar/turbulenta e intercambio térmico base.
-2. **[Perfil 2D y capa límite](/projects/airfoil-boundary-layer/)**: método de paneles acoplado con capa límite integral (`mfoil`) y capa límite térmica 2D.
-3. **Engelamiento 2D y órdenes de magnitud IPS (`/projects/airfoil-icing/`)**: acoplamiento entre flujo potencial, trayectorias de gotas superenfriadas, convección rugosa y balance energético de Messinger con crecimiento geométrico multi-paso.
+1. **Flat plate (`BoundaryLayerLab`)**: baseline laminar/turbulent boundary layers and thermal convection.
+2. **[2D airfoil & boundary layer](/projects/airfoil-boundary-layer/)**: coupled panel method and integral boundary-layer solver (`mfoil`) with a 2D thermal boundary layer.
+3. **2D icing & IPS sizing (`/projects/airfoil-icing/`)**: coupling between potential flow, supercooled droplet trajectories, rough convective heat transfer, and 1D Messinger energy balance with multi-step geometric ice growth.
 
-## Ecuaciones y arquitectura del modelo
+## Equations & Solver Architecture
 
-El motor numérico puro en TypeScript (`src/lib/icing/`) es un port línea por línea de [`Jpescudero/ice-simulator`](https://github.com/Jpescudero/ice-simulator) ejecutado en un **Web Worker dedicado** con cancelación *latest-wins* y buffers transferibles (`Float64Array`):
+The pure TypeScript numerical engine (`src/lib/icing/`) is a line-by-line port of [`Jpescudero/ice-simulator`](https://github.com/Jpescudero/ice-simulator) running inside a **dedicated Web Worker** with *latest-wins* cancellation and transferable buffers (`Float64Array`):
 
-- **Atmósfera (`atmosphere.ts`)**: reutiliza `isaAtmosphere.ts` (ICAO/ISO 2533) para `p(h)` y `T_isa(h)`, calculando `ρ_a` a partir de `OAT`, viscosidad y conductividad de Sutherland (`μ_a`, `k_a`), `Pr` y presión de vapor de saturación de Tetens/Magnus.
-- **Flujo potencial 2D (`panelMethod.ts`)**: método de paneles de Hess–Smith con condición de Kutta, descomposición LU con pivoteo parcial y vigilancia del número de condición de la matriz de Laplace.
-- **Trayectorias de gotas (`droplets.ts`)**: integración RK4 determinista con ley de arrastre de Schiller–Naumann (y corte de Newton para `Re_d > 1000`), intersección exacta segmento–panel, bisección de límites de impacto (`s_lower`, `s_upper`), interpolación monótona Fritsch–Carlson (equivalente a `PchipInterpolator`) para `β(s)` y referencia analítica de Langmuir–Blodgett (`β₀`).
-- **Térmico rugoso y Messinger 1D (`messinger.ts`)**: coeficiente convectivo `h_c(s)` explícito (Frössling en remanso, integral laminar de Makkonen, transición temprana por rugosidad cuando `Re_k ≥ 600` o `Re_s ≥ 5×10⁵` y correlación rugosa de Kays–Crawford / Dipprey–Sabersky). Balance encadenado con *runback* desde el punto de estancamiento para `n(s)`, densidad `ρ_ice(n)` (interpolada entre `500` y `917 kg/m³`), espesor acumulado y flujo térmico antihielo *running-wet* `q_ips` (`T_s = +2 °C`).
-- **Higiene geométrica multi-paso (`geometryCleanup.ts`, `multistep.ts`)**: extrusión por bisectriz normalizada, suavizado Laplaciano Jacobi selectivo, recorte `O(N²)` de auto-intersecciones y re-panelizado adaptativo por longitud de arco conservando `r_le_override` del perfil limpio.
+- **Atmosphere (`atmosphere.ts`)**: reuses `isaAtmosphere.ts` (ICAO/ISO 2533) for `p(h)` and `T_isa(h)`, computing `ρ_a` from `OAT`, Sutherland viscosity and thermal conductivity (`μ_a`, `k_a`), `Pr`, and Tetens/Magnus saturation vapor pressure.
+- **2D potential flow (`panelMethod.ts`)**: Hess–Smith panel method with Kutta condition, LU decomposition with partial pivoting, and condition-number monitoring on the Laplace matrix.
+- **Droplet trajectories (`droplets.ts`)**: deterministic RK4 integration with the Schiller–Naumann drag law (plus Newton cutoff for `Re_d > 1000`), exact segment–panel intersection, bisection for impingement limits (`s_lower`, `s_upper`), Fritsch–Carlson monotone interpolation (equivalent to `PchipInterpolator`) for `β(s)`, and the Langmuir–Blodgett analytical reference (`β₀`).
+- **Rough convection & 1D Messinger (`messinger.ts`)**: explicit convective coefficient `h_c(s)` (Frössling at stagnation, Makkonen laminar integral, roughness-triggered early transition when `Re_k ≥ 600` or `Re_s ≥ 5×10⁵`, and Kays–Crawford / Dipprey–Sabersky rough correlation). Chained energy balance with *runback* from the stagnation point for `n(s)`, density `ρ_ice(n)` (interpolated between `500` and `917 kg/m³`), accumulated thickness, and running-wet anti-icing heat flux `q_ips` (`T_s = +2 °C`).
+- **Multi-step geometry cleanup (`geometryCleanup.ts`, `multistep.ts`)**: normalized-bisector extrusion, selective Jacobi Laplacian smoothing, `O(N²)` self-intersection clipping, and adaptive arc-length repaneling preserving the clean airfoil's `r_le_override`.
 
-## Hipótesis y dominio de validez
+## Assumptions & Domain of Validity
 
-- **Flujo incompresible y adherido**: válido aproximadamente para **`M ≤ 0.35`** y **`|α| ≤ 9°`**.
-- **Envolvente de nube**: gotas dentro del rango clásico del Apéndice C (**`MVD ≤ 50 µm`**); no modela salpicadura ni deformación de gotas grandes (SLD).
-- **Crecimiento en *glaze***: cuando los cuernos son gruesos, el desprendimiento real aguas abajo no queda capturado por el método de paneles inviscido; la interfaz avisa de forma explícita cuando se supera cualquiera de estos umbrales.
+- **Incompressible attached flow**: valid approximately for **`M ≤ 0.35`** and **`|α| ≤ 9°`**.
+- **Cloud envelope**: droplets within the classic Appendix C range (**`MVD ≤ 50 µm`**); splashing and large-droplet deformation (SLD) are not modeled.
+- ***Glaze* growth**: when thick horns develop, real downstream flow separation is not captured by the inviscid panel method; the interface displays an explicit warning whenever any validity threshold is exceeded.
 
-## Verificación automatizada
+## Automated Verification
 
-El motor está validado mediante `npm test` (`tests/icing.test.ts`) frente a los **6 casos dorados** de `web_contract/validation_cases.json` (`naca0012_rime_1step`, `naca0012_rime_4step`, `naca0012_glaze_4step`, `naca2412_aoa_4step`, `naca0012_mvd_small` y `naca0012_no_icing`), con coincidencia exacta en `regime` y `clip_count` y todas las distribuciones y contornos multi-paso dentro de las tolerancias de `PORTING_SPEC.md`.
+The engine is validated via `npm test` (`tests/icing.test.ts`) against the **6 golden cases** in `web_contract/validation_cases.json` (`naca0012_rime_1step`, `naca0012_rime_4step`, `naca0012_glaze_4step`, `naca2412_aoa_4step`, `naca0012_mvd_small`, and `naca0012_no_icing`), achieving an exact match on `regime` and `clip_count` with all distributions and multi-step contours inside the tolerances specified in `PORTING_SPEC.md`.
