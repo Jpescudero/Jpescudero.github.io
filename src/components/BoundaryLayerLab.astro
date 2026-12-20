@@ -343,33 +343,33 @@ const { notebookUrl } = Astro.props;
         <div class="grid grid-cols-2 gap-px border-b border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Static Press. <span class="normal-case">P(h)</span></div>
-            <div id="isa-pressure" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">238.4 hPa</div>
-            <div id="isa-pratio" class="font-mono text-[9px] text-[var(--fg-muted)]">0.235 P<sub>0</sub></div>
+            <div id="isa-pressure" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">1013.3 hPa</div>
+            <div id="isa-pratio" class="font-mono text-[9px] text-[var(--fg-muted)]">1.000 P<sub>0</sub></div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Density <span class="normal-case">&rho;(h,T)</span></div>
-            <div id="isa-rho" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">0.380 kg/m&sup3;</div>
-            <div id="isa-sigma" class="font-mono text-[9px] text-[var(--fg-muted)]">&sigma; = 0.310</div>
+            <div id="isa-rho" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">1.225 kg/m&sup3;</div>
+            <div id="isa-sigma" class="font-mono text-[9px] text-[var(--fg-muted)]">&sigma; = 1.000</div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[#c85a2b] dark:text-[#e88d55]">Pitot &rarr; <span class="normal-case">V<sub>TAS</sub></span></div>
-            <div id="isa-tas" class="mt-0.5 font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">230.0 m/s</div>
-            <div id="isa-cas-sub" class="font-mono text-[9px] text-[var(--fg-muted)]">IAS 136 m/s &middot; 447 kt</div>
+            <div id="isa-tas" class="mt-0.5 font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">75.0 m/s</div>
+            <div id="isa-cas-sub" class="font-mono text-[9px] text-[var(--fg-muted)]">IAS 75 m/s &middot; 146 kt</div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Sound <span class="normal-case">a</span> &middot; Mach</div>
-            <div id="isa-mach" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">M 0.78</div>
-            <div id="isa-sound" class="font-mono text-[9px] text-[var(--fg-muted)]">a = 296.5 m/s</div>
+            <div id="isa-mach" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">M 0.22</div>
+            <div id="isa-sound" class="font-mono text-[9px] text-[var(--fg-muted)]">a = 340.3 m/s</div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Viscosity <span class="normal-case">&nu;</span> (Suth.)</div>
-            <div id="isa-nu" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">3.79&times;10<sup>&minus;5</sup></div>
-            <div id="isa-pr-air" class="font-mono text-[9px] text-[var(--fg-muted)]">Pr = 0.728</div>
+            <div id="isa-nu" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">1.46&times;10<sup>&minus;5</sup></div>
+            <div id="isa-pr-air" class="font-mono text-[9px] text-[var(--fg-muted)]">Pr = 0.713</div>
           </div>
           <div data-deck-item class="orano-hatch bg-[var(--bg-subtle)] px-4 py-2.5">
             <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Computed <span class="normal-case">Re<sub>L</sub></span></div>
-            <div id="isa-re" class="mt-0.5 font-display text-sm font-medium tracking-[0.06em] text-[var(--fg)]">1.70&times;10<sup>7</sup></div>
-            <div id="isa-taw" class="font-mono text-[9px] text-[var(--fg-muted)]">T<sub>aw</sub> = &minus;30.5 &deg;C</div>
+            <div id="isa-re" class="mt-0.5 font-display text-sm font-medium tracking-[0.06em] text-[var(--fg)]">1.28&times;10<sup>7</sup></div>
+            <div id="isa-taw" class="font-mono text-[9px] text-[var(--fg-muted)]">T<sub>aw</sub> = +17.5 &deg;C</div>
           </div>
         </div>
 
@@ -381,12 +381,12 @@ const { notebookUrl } = Astro.props;
               <label for="slider-alt" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
                 Altitude (<span class="normal-case">h</span>)
               </label>
-              <span id="val-alt" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">10.7 km &middot; FL351</span>
+              <span id="val-alt" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">0 m &middot; SL</span>
             </div>
-            <input id="slider-alt" type="range" min="0" max="14000" step="100" value="10700" class="sim-slider mt-3 w-full" />
+            <input id="slider-alt" type="range" min="0" max="14000" step="100" value="0" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
               <span>0 m (SL)</span>
-              <span id="sub-alt-isa">ISA: &minus;54.5 &deg;C</span>
+              <span id="sub-alt-isa">ISA: +15.0 &deg;C</span>
               <span>14 km</span>
             </div>
           </div>
@@ -398,7 +398,7 @@ const { notebookUrl } = Astro.props;
                 Temp (OAT)
               </label>
               <div class="flex items-center gap-1.5 whitespace-nowrap">
-                <span id="val-oat" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">&minus;54.5 &deg;C</span>
+                <span id="val-oat" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">+15.0 &deg;C</span>
                 <button
                   type="button"
                   id="btn-reset-isa-temp"
@@ -409,15 +409,15 @@ const { notebookUrl } = Astro.props;
                 </button>
               </div>
             </div>
-            <input id="slider-oat" type="range" min="-75" max="45" step="0.5" value="-54.5" class="sim-slider mt-3 w-full" />
+            <input id="slider-oat" type="range" min="-75" max="45" step="0.5" value="15.0" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
               <span>&minus;75 &deg;C</span>
-              <span id="val-isadev" class="text-[#c85a2b] dark:text-[#e88d55]">ISA +0.0 &deg;C</span>
+              <span id="val-isadev" class="text-[#c85a2b] dark:text-[#e88d55]">&Delta;ISA +0.0 &deg;C</span>
               <span>+45 &deg;C</span>
             </div>
           </div>
 
-          <!-- 3. Airspeed (m/s) with Pressure-Coupled Mode [IAS (P) | TAS] -->
+          <!-- 3. Airspeed (m/s) with Pressure-Coupled Mode [IAS (P) | TAS] (Capped at Mach 0.30) -->
           <div data-deck-item class="flex flex-col justify-between">
             <div class="flex items-center justify-between gap-1.5">
               <label for="slider-speed" id="lbl-speed-slider" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
@@ -428,7 +428,7 @@ const { notebookUrl } = Astro.props;
                   type="button"
                   data-speed-mode="cas"
                   class="px-1.5 py-0.5 font-mono text-[9px] tracking-[0.06em] transition cursor-pointer"
-                  title="Set Pitot-static calibrated speed (m/s) — computes real TAS from pressure at altitude"
+                  title="Set Pitot-static calibrated speed (m/s) — computes real TAS from pressure at altitude (capped at M <= 0.30)"
                 >
                   IAS(P)
                 </button>
@@ -436,16 +436,16 @@ const { notebookUrl } = Astro.props;
                   type="button"
                   data-speed-mode="tas"
                   class="px-1.5 py-0.5 font-mono text-[9px] tracking-[0.06em] transition cursor-pointer"
-                  title="Set True Airspeed U∞ directly in m/s"
+                  title="Set True Airspeed U∞ directly in m/s (capped at M <= 0.30)"
                 >
                   TAS
                 </button>
               </div>
             </div>
-            <input id="slider-speed" type="range" min="15" max="185" step="1" value="136" class="sim-slider mt-3 w-full" />
+            <input id="slider-speed" type="range" min="15" max="102" step="1" value="75" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex items-baseline justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-              <span id="val-speed-primary" class="font-semibold text-[var(--fg)]">136 m/s IAS</span>
-              <span id="val-speed-derived" class="text-[#c85a2b] dark:text-[#e88d55]">&rarr; 230 m/s TAS</span>
+              <span id="val-speed-primary" class="font-semibold text-[var(--fg)]">75 m/s IAS</span>
+              <span id="val-speed-derived" class="text-[#c85a2b] dark:text-[#e88d55]">&rarr; 75.0 m/s TAS</span>
             </div>
           </div>
 
@@ -455,9 +455,9 @@ const { notebookUrl } = Astro.props;
               <label for="slider-chord" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
                 Wing Chord (<span class="normal-case">L</span>)
               </label>
-              <span id="val-chord" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">2.8 m</span>
+              <span id="val-chord" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">2.5 m</span>
             </div>
-            <input id="slider-chord" type="range" min="0.2" max="6.0" step="0.1" value="2.8" class="sim-slider mt-3 w-full" />
+            <input id="slider-chord" type="range" min="0.2" max="6.0" step="0.1" value="2.5" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
               <span>0.2 m (winglet)</span>
               <span>6.0 m (wing)</span>
@@ -478,7 +478,7 @@ const { notebookUrl } = Astro.props;
               </button>
             </div>
             <span class="mt-1.5 font-mono text-[9px] text-[var(--fg-muted)]">
-              Pitot q<sub>c</sub> = <span id="val-qc-mini">11.9 kPa</span>
+              Pitot q<sub>c</sub> = <span id="val-qc-mini">3.49 kPa</span>
             </span>
           </div>
         </div>
@@ -487,19 +487,43 @@ const { notebookUrl } = Astro.props;
 
     <!-- Editable Thermal Wall Parameter Bar (Tw for Isothermal, qw for Constant Heat Flux) -->
     <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg)]/60 px-5 py-3 sm:px-7">
-      <div id="ctrl-tw-wrap" class="flex min-w-[240px] flex-1 items-center gap-4">
+      <div id="ctrl-tw-wrap" class="flex min-w-[260px] flex-1 items-center gap-3">
         <label for="slider-tw" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
           Wall Temp (<span class="normal-case">T<sub>w</sub></span>)
         </label>
-        <input id="slider-tw" type="range" min="0" max="250" step="1" value="80" class="sim-slider flex-1" />
-        <span id="val-tw" class="w-16 text-right font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">80 &deg;C</span>
+        <input id="slider-tw" type="range" min="-60" max="250" step="1" value="80" class="sim-slider flex-1" />
+        <div class="flex items-center gap-1">
+          <input
+            id="input-tw"
+            type="number"
+            min="-60"
+            max="500"
+            step="1"
+            value="80"
+            aria-label="Constant wall temperature in Celsius"
+            class="w-16 border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-right font-mono text-xs font-semibold text-[#c85a2b] focus:border-[var(--border-strong)] focus:outline-none dark:text-[#e88d55]"
+          />
+          <span class="font-mono text-[11px] text-[var(--fg-muted)]">&deg;C</span>
+        </div>
       </div>
-      <div id="ctrl-qw-wrap" class="hidden min-w-[240px] flex-1 items-center gap-4">
+      <div id="ctrl-qw-wrap" class="hidden min-w-[260px] flex-1 items-center gap-3">
         <label for="slider-qw" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
           Heat Flux (<span class="normal-case">q<sub>w</sub></span>)
         </label>
         <input id="slider-qw" type="range" min="100" max="10000" step="50" value="1500" class="sim-slider flex-1" />
-        <span id="val-qw" class="w-24 text-right font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">1500 W/m&sup2;</span>
+        <div class="flex items-center gap-1">
+          <input
+            id="input-qw"
+            type="number"
+            min="10"
+            max="50000"
+            step="50"
+            value="1500"
+            aria-label="Constant wall heat flux in Watts per square meter"
+            class="w-20 border border-[var(--border)] bg-[var(--bg)] px-1.5 py-0.5 text-right font-mono text-xs font-semibold text-[#c85a2b] focus:border-[var(--border-strong)] focus:outline-none dark:text-[#e88d55]"
+          />
+          <span class="font-mono text-[11px] text-[var(--fg-muted)]">W/m&sup2;</span>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-3 font-mono text-[10px] text-[var(--fg-muted)]">
         <span>T<sub>&infin;</sub> = <strong id="val-tinf" class="text-[var(--fg)]">20.0 &deg;C</strong></span>

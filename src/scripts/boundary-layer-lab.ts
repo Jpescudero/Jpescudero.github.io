@@ -8,6 +8,7 @@ import {
 import {
   computeISAFlightState,
   getISAStandardAtAltitude,
+  getMaxIncompressibleSpeeds,
   type AirspeedInputMode,
   type FlightAtmosphereState,
   type FlightConditionInput,
@@ -114,8 +115,10 @@ function sampleAlongPlate(xFrac: Float64Array, values: Float64Array, xf: number)
   return values[i0] * (1 - t) + values[i1] * t;
 }
 
-/** Find similarity coordinate eta where theta(eta) drops below target in (0, 1). */
+/** Find similarity coordinate eta/etaT99 where theta(eta) drops below target in [0, 1]. */
 function findThetaIsoFrac(solution: BoundaryLayerSolution, level: number): number {
+  if (level >= 1) return 0;
+  if (level <= 0.01) return 1;
   const { eta, theta, etaT99 } = solution;
   if (etaT99 <= 1e-6) return 0.5;
   for (let i = 1; i < eta.length; i++) {
@@ -123,10 +126,10 @@ function findThetaIsoFrac(solution: BoundaryLayerSolution, level: number): numbe
       const denom = theta[i] - theta[i - 1];
       const t = Math.abs(denom) > 1e-12 ? (level - theta[i - 1]) / denom : 0;
       const etaLvl = eta[i - 1] + Math.max(0, Math.min(1, t)) * (eta[i] - eta[i - 1]);
-      return Math.max(0.02, Math.min(0.98, etaLvl / etaT99));
+      return Math.max(0, Math.min(1, etaLvl / etaT99));
     }
   }
-  return Math.max(0.05, Math.min(0.95, 1 - level));
+  return Math.max(0, Math.min(1, 1 - level));
 }
 
 function getThemePalette() {
@@ -276,8 +279,8 @@ export function mountBoundaryLayerLab() {
   const ctrlQwWrap = document.getElementById('ctrl-qw-wrap');
   const twSlider = document.getElementById('slider-tw') as HTMLInputElement | null;
   const qwSlider = document.getElementById('slider-qw') as HTMLInputElement | null;
-  const valTw = document.getElementById('val-tw');
-  const valQw = document.getElementById('val-qw');
+  const twInput = document.getElementById('input-tw') as HTMLInputElement | null;
+  const qwInput = document.getElementById('input-qw') as HTMLInputElement | null;
   const valTinf = document.getElementById('val-tinf');
   const valTwmax = document.getElementById('val-twmax');
 
@@ -306,7 +309,7 @@ export function mountBoundaryLayerLab() {
   let flightState: FlightAtmosphereState = computeISAFlightState(state.flight);
   let solution: BoundaryLayerSolution = solveBoundaryLayer(state);
   let activeDimPreset = 'air';
-  let activeFlightPreset = 'cruise';
+  let activeFlightPreset = 'approach';
   let isDraggingProbe = false;
   let isFlipping = false;
   let rafId: number | null = null;
@@ -328,24 +331,24 @@ export function mountBoundaryLayerLab() {
     alpha: 0.35 + (i % 4) * 0.14,
   }));
 
+  /** Clamp current flight speeds to the incompressible limit (Mach <= 0.30). */
+  function clampFlightToIncompressible() {
+    const { maxTasMs, maxCasMs } = getMaxIncompressibleSpeeds(
+      state.flight.altitudeM,
+      state.flight.oatC,
+      0.3
+    );
+    const maxTas = Math.max(15, Math.floor(maxTasMs));
+    const maxCas = Math.max(15, Math.floor(maxCasMs));
+    state.flight.tasMs = Math.max(15, Math.min(maxTas, state.flight.tasMs));
+    state.flight.casMs = Math.max(15, Math.min(maxCas, state.flight.casMs));
+    return { maxTas, maxCas };
+  }
+
   function getActiveSolverInput(): SolverInput {
     if (state.mode === 'flight') {
-      // Enforce incompressible regime limit: Mach <= 0.30
-      const aSound = Math.sqrt(1.4 * 287.058 * Math.max(150, state.flight.oatC + 273.15));
-      const maxTas = 0.3 * aSound;
-      if (state.flight.speedMode === 'tas' && state.flight.tasMs > maxTas) {
-        state.flight.tasMs = maxTas;
-      }
+      clampFlightToIncompressible();
       flightState = computeISAFlightState(state.flight);
-      if (flightState.mach > 0.3) {
-        const ratio = 0.3 / flightState.mach;
-        if (state.flight.speedMode === 'cas') {
-          state.flight.casMs = Math.max(15, state.flight.casMs * ratio);
-        } else {
-          state.flight.tasMs = Math.max(15, maxTas);
-        }
-        flightState = computeISAFlightState(state.flight);
-      }
       return {
         prandtl: flightState.prandtlAir,
         reynoldsL: flightState.reynoldsL,
@@ -531,16 +534,17 @@ export function mountBoundaryLayerLab() {
     valBeta.textContent = (state.beta >= 0 ? '+' : '') + state.beta.toFixed(3);
     valVw.textContent = (state.vwStar >= 0 ? '+' : '') + state.vwStar.toFixed(2);
 
-    // Card 02: Real Flight & ISA Atmosphere controls
+    // Card 02: Real Flight & ISA Atmosphere controls (capped at Mach <= 0.30)
+    const { maxTas, maxCas } = clampFlightToIncompressible();
     flightState = computeISAFlightState(state.flight);
     altSlider.value = String(state.flight.altitudeM);
     oatSlider.value = state.flight.oatC.toFixed(1);
     chordSlider.value = state.flight.chordLengthM.toFixed(1);
 
-    // Configure Airspeed slider bounds for IAS(P) vs TAS
+    // Configure Airspeed slider bounds for IAS(P) vs TAS (exact M <= 0.30 cap)
     const isCas = state.flight.speedMode === 'cas';
     speedSlider.min = '15';
-    speedSlider.max = isCas ? '185' : '280';
+    speedSlider.max = String(isCas ? maxCas : maxTas);
     speedSlider.value = String(Math.round(isCas ? state.flight.casMs : state.flight.tasMs));
 
     lblSpeedSlider.textContent = isCas ? 'Pitot IAS' : 'True Airspeed';
@@ -598,17 +602,7 @@ export function mountBoundaryLayerLab() {
     });
 
     outThermalBcTag.innerHTML = state.thermalBC === 'const-flux' ? 'q<sub>w</sub> Const' : 'T<sub>w</sub> Const';
-
-    const isConstFlux = state.thermalBC === 'const-flux';
-    ctrlTwWrap?.classList.toggle('hidden', isConstFlux);
-    ctrlQwWrap?.classList.toggle('hidden', !isConstFlux);
-    if (twSlider) twSlider.value = String(wallTempC);
-    if (qwSlider) qwSlider.value = String(wallFluxWm2);
-    if (valTw) valTw.textContent = `${wallTempC.toFixed(0)} °C`;
-    if (valQw) valQw.textContent = `${wallFluxWm2.toFixed(0)} W/m²`;
-    const temps = getThermalTemps();
-    if (valTinf) valTinf.textContent = `${temps.tInfC.toFixed(1)} °C`;
-    if (valTwmax) valTwmax.textContent = `${temps.tWallMaxC.toFixed(1)} °C`;
+    syncThermalTempReadouts();
 
     // Presets highlight
     dimPresetButtons.forEach((btn) => {
@@ -636,6 +630,19 @@ export function mountBoundaryLayerLab() {
     }
   }
 
+  function syncThermalTempReadouts() {
+    const isConstFlux = state.thermalBC === 'const-flux';
+    ctrlTwWrap?.classList.toggle('hidden', isConstFlux);
+    ctrlQwWrap?.classList.toggle('hidden', !isConstFlux);
+    if (twSlider) twSlider.value = String(Math.max(-60, Math.min(250, wallTempC)));
+    if (qwSlider) qwSlider.value = String(Math.max(100, Math.min(10000, wallFluxWm2)));
+    if (twInput && document.activeElement !== twInput) twInput.value = String(Math.round(wallTempC));
+    if (qwInput && document.activeElement !== qwInput) qwInput.value = String(Math.round(wallFluxWm2));
+    const temps = getThermalTemps();
+    if (valTinf) valTinf.textContent = `${temps.tInfC.toFixed(1)} °C`;
+    if (valTwmax) valTwmax.textContent = `${temps.tWallMaxC.toFixed(1)} °C`;
+  }
+
   /** Compute local skin-friction coefficient C_f(x) at probe station for real shear stress tau_w [Pa]. */
   function computeProbeWallShearPa(): number {
     const xf = Math.max(0.02, state.probeXFrac);
@@ -655,17 +662,18 @@ export function mountBoundaryLayerLab() {
     const activeL = state.mode === 'flight' ? flightState.chordLengthM : 1.0;
     const d99AtProbe = sampleAlongPlate(solution.xFrac, solution.delta99M, state.probeXFrac) * 1000;
     const dT99AtProbe = sampleAlongPlate(solution.xFrac, solution.deltaT99M, state.probeXFrac) * 1000;
-    const ratio = d99AtProbe > 1e-5 ? dT99AtProbe / d99AtProbe : solution.thetaRatio;
+    const temps = getThermalTemps();
+    const twLocalC = temps.tWallAt(state.probeXFrac);
 
     if (state.mode === 'flight') {
       const xM = state.probeXFrac * activeL;
       outProbeHydro.textContent = `x = ${xM.toFixed(2)} m · δ₉₉ = ${d99AtProbe.toFixed(1)} mm`;
-      outProbeThermal.textContent = `x = ${xM.toFixed(2)} m · δₜ = ${dT99AtProbe.toFixed(1)} mm · ${ratio.toFixed(2)}×`;
+      outProbeThermal.textContent = `x = ${xM.toFixed(2)} m · δₜ = ${dT99AtProbe.toFixed(1)} mm · T_w = ${twLocalC.toFixed(1)} °C`;
       // Also refresh probe-dependent shear stress cell in Real Flight mode
       outVal6.textContent = `${computeProbeWallShearPa().toFixed(2)} Pa`;
     } else {
       outProbeHydro.textContent = `x/L = ${state.probeXFrac.toFixed(2)} · δ₉₉ = ${d99AtProbe.toFixed(2)} mm`;
-      outProbeThermal.textContent = `x/L = ${state.probeXFrac.toFixed(2)} · δₜ = ${dT99AtProbe.toFixed(2)} mm · ${ratio.toFixed(2)}×`;
+      outProbeThermal.textContent = `x/L = ${state.probeXFrac.toFixed(2)} · δₜ = ${dT99AtProbe.toFixed(2)} mm · T_w = ${twLocalC.toFixed(1)} °C`;
     }
   }
 
@@ -713,6 +721,7 @@ export function mountBoundaryLayerLab() {
     }
 
     outRegime.textContent = solution.regime;
+    syncThermalTempReadouts();
     updateProbeLabels();
 
     if (reducedMotion) {
@@ -1138,15 +1147,16 @@ export function mountBoundaryLayerLab() {
         : `Pr = ${formatPr(state.prandtl)} · δ_T/δ = ${solution.thetaRatio.toFixed(2)}× · Nu_x/√Re_x = ${solution.nusseltCoeff.toFixed(3)}`;
     ctx.fillText(thermalHud, 10, 7);
 
-    // 2. 2D Thermal Field (both inside delta_T,99 and outside in freestream T_inf)
+    // 2. 2D Thermal Field — Smooth Isotherm Bands (both outside in freestream T_inf and inside delta_T,99)
     const temps = getThermalTemps();
     const nX = solution.xFrac.length;
+    const isCooling = temps.deltaTMax < -0.1;
 
-    const tempToRgba = (normT: number, alpha: number): string => {
-      const t = Math.max(0, Math.min(1, normT));
-      // 5-stop colormap: Cool Blue (T_inf) -> Cyan -> Amber -> Orange -> Red (T_w,max)
+    const tempToRgba = (colorPos: number, alpha: number): string => {
+      const t = Math.max(0, Math.min(1, colorPos));
+      // 5-stop thermal palette: Deep Blue (cold) -> Cyan -> Amber -> Orange -> Crimson (hot)
       const stops: [number, number, number][] = [
-        [59, 130, 246],
+        [37, 99, 235],
         [6, 182, 212],
         [245, 158, 11],
         [234, 88, 12],
@@ -1161,85 +1171,104 @@ export function mountBoundaryLayerLab() {
       return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
     };
 
-    // Freestream ambient zone (outside thermal BL: T = T_inf)
+    const mapNormTempToColorPos = (normT: number) =>
+      isCooling ? 0.78 * (1 - normT) : normT;
+
+    /** Exact physical height y [m] of isotherm level (T - T_inf)/(T_w,max - T_inf) = lvl at station i. */
+    const yIsoAt = (i: number, lvl: number): number => {
+      const xf = solution.xFrac[i];
+      const dT99 = solution.deltaT99M[i];
+      if (dT99 <= 1e-7) return 0;
+      const wallAmp = state.thermalBC === 'const-flux' ? Math.sqrt(Math.max(1e-4, xf)) : 1.0;
+      const thetaReq = lvl / wallAmp;
+      if (thetaReq >= 1.0) return 0;
+      if (thetaReq <= 0.01) return dT99;
+      if (solution.hasTransition && xf > solution.xTrFrac) {
+        return dT99 * Math.pow(Math.max(0, 1 - thetaReq), 7);
+      }
+      return dT99 * findThetaIsoFrac(solution, thetaReq);
+    };
+
+    // Ambient freestream zone outside thermal boundary layer (T = T_inf)
     ctx.save();
-    ctx.fillStyle = tempToRgba(0, 0.12);
+    ctx.fillStyle = tempToRgba(mapNormTempToColorPos(0), 0.14);
     ctx.fillRect(padL, padT, plotW, plotH);
 
-    // 2D temperature grid inside thermal BL
-    const cols = 64;
-    const rows = 32;
-    const cellW = plotW / cols;
-    const cellH = plotH / rows;
-    for (let cx = 0; cx < cols; cx++) {
-      const xf = (cx + 0.5) / cols;
-      const dT99 = sampleAlongPlate(solution.xFrac, solution.deltaT99M, xf);
-      if (dT99 <= 1e-7) continue;
-      const wallAmp = state.thermalBC === 'const-flux' ? Math.sqrt(Math.max(0.02, xf)) : 1.0;
-      const isTurb = solution.hasTransition && xf > solution.xTrFrac;
-      const px = padL + cx * cellW;
-
-      for (let cy = 0; cy < rows; cy++) {
-        const yNorm = (cy + 0.5) / rows;
-        const yM = yNorm * yMaxM;
-        if (yM > dT99 * 1.02) continue;
-        const thetaLocal = isTurb
-          ? Math.max(0, 1 - Math.pow(Math.min(1, yM / dT99), 1 / 7))
-          : sampleProfile(solution.eta, solution.theta, (yM / dT99) * solution.etaT99);
-        const normT = Math.max(0, Math.min(1, thetaLocal * wallAmp));
-        if (normT < 0.015) continue;
-        const py = plateY - (cy + 1) * cellH;
-        ctx.fillStyle = tempToRgba(normT, 0.16 + 0.42 * normT);
-        ctx.fillRect(px, py, cellW + 0.6, cellH + 0.6);
+    // Smooth filled isotherm bands inside thermal BL (outermost to innermost)
+    const bandLevels = [0.01, 0.08, 0.18, 0.30, 0.44, 0.58, 0.72, 0.86];
+    for (let b = 0; b < bandLevels.length; b++) {
+      const lvl = bandLevels[b];
+      const nextLvl = b < bandLevels.length - 1 ? bandLevels[b + 1] : 1.0;
+      const midLvl = 0.5 * (lvl + nextLvl);
+      ctx.beginPath();
+      ctx.moveTo(xToPx(solution.xFrac[0]), plateY);
+      for (let i = 0; i < nX; i++) {
+        ctx.lineTo(xToPx(solution.xFrac[i]), Math.max(padT, yMToPx(yIsoAt(i, lvl))));
       }
+      ctx.lineTo(xToPx(solution.xFrac[nX - 1]), plateY);
+      ctx.closePath();
+      ctx.fillStyle = tempToRgba(mapNormTempToColorPos(midLvl), 0.22 + 0.42 * midLvl);
+      ctx.fill();
     }
     ctx.restore();
 
-    // 3. Internal Isotherm Contours (theta = 0.75, 0.50, 0.25) with °C labels
-    const isoLevels = [0.75, 0.5, 0.25];
+    // Subtle ambient freestream temperature tag (top-left inside plot area)
+    ctx.save();
+    ctx.fillStyle = pal.textMuted;
+    ctx.font = '9px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`T∞ = ${temps.tInfC.toFixed(1)}°C (freestream)`, padL + 8, padT + 6);
+    ctx.restore();
+
+    // 3. Crisp Isotherm Contour Lines (25%, 50%, 75% of ΔT_max) with non-overlapping °C labels
+    const isoLevels = [0.25, 0.5, 0.75];
     ctx.save();
     ctx.strokeStyle = pal.thermalIso;
-    ctx.lineWidth = 0.9;
-    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([3, 3]);
+    let lastLabelY = -999;
     for (const lvl of isoLevels) {
-      const frac = findThetaIsoFrac(solution, lvl);
       ctx.beginPath();
       for (let i = 0; i < nX; i++) {
         const px = xToPx(solution.xFrac[i]);
-        const py = Math.max(padT, yMToPx(solution.deltaT99M[i] * frac));
+        const py = Math.max(padT, yMToPx(yIsoAt(i, lvl)));
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
 
-      // Label isotherm at x = 0.88
-      const dT88 = sampleAlongPlate(solution.xFrac, solution.deltaT99M, 0.88);
-      const labelY = Math.max(padT + 10, yMToPx(dT88 * frac));
-      const isoTempC = temps.tInfC + lvl * (temps.tWallAt(0.88) - temps.tInfC);
-      ctx.fillStyle = pal.textMuted;
-      ctx.font = '8.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText(`${isoTempC.toFixed(0)}°C`, xToPx(0.98), labelY - 1);
+      const endY = Math.max(padT + 12, yMToPx(yIsoAt(nX - 1, lvl)));
+      if (Math.abs(endY - lastLabelY) >= 11 && plateY - endY >= 7) {
+        const isoTempC = temps.tInfC + lvl * temps.deltaTMax;
+        ctx.fillStyle = pal.text;
+        ctx.font = '8.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(`${isoTempC.toFixed(0)}°C`, xToPx(0.985), endY - 1.5);
+        lastLabelY = endY;
+      }
     }
     ctx.restore();
 
-    // Compact Temperature Colorbar (top-right)
+    // Compact Temperature Colorbar (top-right inside plot area)
     ctx.save();
-    const cbW = 86;
-    const cbH = 6;
-    const cbX = padL + plotW - cbW - 4;
-    const cbY = padT + 4;
+    const cbW = 92;
+    const cbH = 7;
+    const cbX = padL + plotW - cbW - 8;
+    const cbY = padT + 6;
+    ctx.fillStyle = pal.bg;
+    ctx.globalAlpha = 0.78;
+    ctx.fillRect(cbX - 5, cbY - 3, cbW + 10, cbH + 17);
+    ctx.globalAlpha = 1.0;
     const cbGrad = ctx.createLinearGradient(cbX, 0, cbX + cbW, 0);
-    cbGrad.addColorStop(0, tempToRgba(0, 0.85));
-    cbGrad.addColorStop(0.25, tempToRgba(0.25, 0.85));
-    cbGrad.addColorStop(0.5, tempToRgba(0.5, 0.85));
-    cbGrad.addColorStop(0.75, tempToRgba(0.75, 0.85));
-    cbGrad.addColorStop(1, tempToRgba(1, 0.85));
+    for (const stop of [0, 0.25, 0.5, 0.75, 1]) {
+      cbGrad.addColorStop(stop, tempToRgba(mapNormTempToColorPos(stop), 0.92));
+    }
     ctx.fillStyle = cbGrad;
     ctx.fillRect(cbX, cbY, cbW, cbH);
-    ctx.strokeStyle = pal.border;
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = pal.axis;
+    ctx.lineWidth = 0.8;
     ctx.strokeRect(cbX, cbY, cbW, cbH);
     ctx.fillStyle = pal.textMuted;
     ctx.font = '8.5px "JetBrains Mono", monospace';
@@ -1598,9 +1627,10 @@ export function mountBoundaryLayerLab() {
       if (!nextSpeedMode || nextSpeedMode === state.flight.speedMode) return;
       // Sync current live CAS & TAS before switching so there is zero jump!
       const cur = computeISAFlightState(state.flight);
-      state.flight.casMs = Math.max(15, Math.min(185, Math.round(cur.casMs)));
-      state.flight.tasMs = Math.max(15, Math.min(280, Math.round(cur.airspeedMs)));
+      state.flight.casMs = Math.round(cur.casMs);
+      state.flight.tasMs = Math.round(cur.airspeedMs);
       state.flight.speedMode = nextSpeedMode;
+      clampFlightToIncompressible();
       syncControlsFromState();
       recomputeAndUpdateUI();
     };
@@ -1609,23 +1639,51 @@ export function mountBoundaryLayerLab() {
   });
 
   if (twSlider) {
-    const onTwInput = () => {
+    const onTwSliderInput = () => {
       wallTempC = parseFloat(twSlider.value);
-      syncUI();
+      syncThermalTempReadouts();
+      updateProbeLabels();
       drawThermalScene(0);
     };
-    twSlider.addEventListener('input', onTwInput);
-    dynamicHandlers.push(() => twSlider.removeEventListener('input', onTwInput));
+    twSlider.addEventListener('input', onTwSliderInput);
+    dynamicHandlers.push(() => twSlider.removeEventListener('input', onTwSliderInput));
+  }
+
+  if (twInput) {
+    const onTwNumberInput = () => {
+      const parsed = parseFloat(twInput.value);
+      if (Number.isNaN(parsed)) return;
+      wallTempC = Math.max(-60, Math.min(500, parsed));
+      syncThermalTempReadouts();
+      updateProbeLabels();
+      drawThermalScene(0);
+    };
+    twInput.addEventListener('input', onTwNumberInput);
+    dynamicHandlers.push(() => twInput.removeEventListener('input', onTwNumberInput));
   }
 
   if (qwSlider) {
-    const onQwInput = () => {
+    const onQwSliderInput = () => {
       wallFluxWm2 = parseFloat(qwSlider.value);
-      syncUI();
+      syncThermalTempReadouts();
+      updateProbeLabels();
       drawThermalScene(0);
     };
-    qwSlider.addEventListener('input', onQwInput);
-    dynamicHandlers.push(() => qwSlider.removeEventListener('input', onQwInput));
+    qwSlider.addEventListener('input', onQwSliderInput);
+    dynamicHandlers.push(() => qwSlider.removeEventListener('input', onQwSliderInput));
+  }
+
+  if (qwInput) {
+    const onQwNumberInput = () => {
+      const parsed = parseFloat(qwInput.value);
+      if (Number.isNaN(parsed)) return;
+      wallFluxWm2 = Math.max(10, Math.min(50000, parsed));
+      syncThermalTempReadouts();
+      updateProbeLabels();
+      drawThermalScene(0);
+    };
+    qwInput.addEventListener('input', onQwNumberInput);
+    dynamicHandlers.push(() => qwInput.removeEventListener('input', onQwNumberInput));
   }
 
   bcButtons.forEach((btn) => {

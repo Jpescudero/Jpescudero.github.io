@@ -173,6 +173,23 @@ export function tasToCasFromPressure(
   return { casMs, mach, impactPressurePa, speedOfSoundMs };
 }
 
+/**
+ * Computes the maximum TAS and CAS [m/s] that stay within the incompressible
+ * regime (Mach <= maxMach, default 0.30) at the given altitude and OAT.
+ */
+export function getMaxIncompressibleSpeeds(
+  altitudeM: number,
+  oatC: number,
+  maxMach = 0.3
+): { maxTasMs: number; maxCasMs: number; speedOfSoundMs: number } {
+  const { pressurePa } = getISAStandardAtAltitude(altitudeM);
+  const oatK = Math.max(-75, Math.min(45, oatC)) + 273.15;
+  const speedOfSoundMs = Math.sqrt(GAMMA * R_AIR * oatK);
+  const maxTasMs = maxMach * speedOfSoundMs;
+  const { casMs: maxCasMs } = tasToCasFromPressure(maxTasMs, pressurePa, oatK);
+  return { maxTasMs, maxCasMs, speedOfSoundMs };
+}
+
 export function computeISAFlightState(input: FlightConditionInput): FlightAtmosphereState {
   const h = Math.max(0, Math.min(14000, input.altitudeM));
   const L = Math.max(0.1, Math.min(15, input.chordLengthM));
