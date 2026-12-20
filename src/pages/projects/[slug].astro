@@ -2,6 +2,7 @@
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import BoundaryLayerLab from '@/components/BoundaryLayerLab.astro';
+import AirfoilLab from '@/components/AirfoilLab.astro';
 import InteractiveLabSlot from '@/components/InteractiveLabSlot.astro';
 import StatusBadge from '@/components/StatusBadge.astro';
 import { SITE } from '@/config/site';
@@ -21,6 +22,9 @@ const { Content, headings } = await render(project);
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
 const isLiveFlatPlateLab =
   data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'flat-plate-boundary-layer';
+const isLiveAirfoilLab =
+  data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'airfoil-boundary-layer';
+const hasCustomLiveLab = isLiveFlatPlateLab || isLiveAirfoilLab;
 
 const formattedDate = data.date.toLocaleDateString('en-US', {
   year: 'numeric',
@@ -106,6 +110,8 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
     {
       isLiveFlatPlateLab ? (
         <BoundaryLayerLab notebookUrl={data.notebookUrl} />
+      ) : isLiveAirfoilLab ? (
+        <AirfoilLab notebookUrl={data.notebookUrl} />
       ) : (
         <figure class="figure-frame my-10" data-reveal>
           <img
@@ -130,7 +136,7 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
         </div>
 
         {
-          data.interactiveLab && !isLiveFlatPlateLab && (
+          data.interactiveLab && !hasCustomLiveLab && (
             <InteractiveLabSlot
               id={data.interactiveLab.id}
               title={data.interactiveLab.title}
@@ -153,7 +159,7 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
                 On this page
               </p>
               <ul class="mt-4 space-y-2.5 text-xs">
-                {isLiveFlatPlateLab && (
+                {hasCustomLiveLab && (
                   <li>
                     <a
                       href="#interactive-lab"

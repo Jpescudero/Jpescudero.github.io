@@ -11,7 +11,11 @@ const { project, index = 0 } = Astro.props;
 const { data } = project;
 const slug = project.id.replace(/\.(md|mdx)$/, '');
 const indexStr = String(index + 1).padStart(2, '0');
-const hasLiveFlowPreview = data.interactiveLab?.id === 'flat-plate-boundary-layer';
+const hasLiveFlowPreview =
+  data.interactiveLab?.id === 'flat-plate-boundary-layer' ||
+  data.interactiveLab?.id === 'airfoil-boundary-layer';
+const flowPreviewKind =
+  data.interactiveLab?.id === 'airfoil-boundary-layer' ? 'airfoil' : 'flat-plate';
 const isComingSoon = data.status === 'coming-soon';
 ---
 
@@ -36,8 +40,12 @@ const isComingSoon = data.status === 'coming-soon';
         hasLiveFlowPreview ? (
           <div class="relative aspect-[16/10] w-full lg:h-full lg:min-h-[290px]">
             <canvas
-              data-flow-preview="flat-plate"
-              aria-label="Live animated flat-plate hydrodynamic and thermal boundary layer flow"
+              data-flow-preview={flowPreviewKind}
+              aria-label={
+                flowPreviewKind === 'airfoil'
+                  ? 'Live animated 2D airfoil streamlines and boundary layer preview'
+                  : 'Live animated flat-plate hydrodynamic and thermal boundary layer flow'
+              }
               class="block h-full w-full"
             ></canvas>
           </div>

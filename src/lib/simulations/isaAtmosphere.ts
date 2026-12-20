@@ -286,3 +286,70 @@ export function computeISAFlightState(input: FlightConditionInput): FlightAtmosp
     reynoldsL,
   };
 }
+
+/** Direct wind-tunnel condition inputs (independent of flight altitude h). */
+export interface WindTunnelConditionInput {
+  /** Test-section freestream velocity V [m/s] */
+  velocityMs: number;
+  /** Model chord length c [m] */
+  chordLengthM: number;
+  /** Static air temperature T [°C] */
+  tempC: number;
+  /** Static air pressure P [Pa] */
+  pressurePa: number;
+}
+
+export interface WindTunnelFlowState {
+  velocityMs: number;
+  chordLengthM: number;
+  tempC: number;
+  tempK: number;
+  pressurePa: number;
+  pressureHpa: number;
+  densityKgM3: number;
+  muPaS: number;
+  nuM2S: number;
+  speedOfSoundMs: number;
+  mach: number;
+  dynamicPressurePa: number;
+  dynamicPressureKpa: number;
+  reynoldsC: number;
+}
+
+/**
+ * Compute aerodynamic flow properties (rho, mu, nu, a, M, q, Re_c) directly from
+ * wind-tunnel test-section velocity, chord, static temperature, and static pressure.
+ * Reuses the exact ICAO gas constants and Sutherland viscosity law from this module.
+ */
+export function computeTunnelFlowCondition(input: WindTunnelConditionInput): WindTunnelFlowState {
+  const velocityMs = Math.max(0.5, Math.min(280, input.velocityMs));
+  const chordLengthM = Math.max(0.02, Math.min(10, input.chordLengthM));
+  const tempC = Math.max(-75, Math.min(60, input.tempC));
+  const tempK = tempC + 273.15;
+  const pressurePa = Math.max(5000, Math.min(500000, input.pressurePa));
+
+  const densityKgM3 = pressurePa / (R_AIR * tempK);
+  const muPaS = MU_REF * Math.pow(tempK / T_REF_K, 1.5) * ((T_REF_K + S_SUTH) / (tempK + S_SUTH));
+  const nuM2S = muPaS / densityKgM3;
+  const speedOfSoundMs = Math.sqrt(GAMMA * R_AIR * tempK);
+  const mach = velocityMs / speedOfSoundMs;
+  const dynamicPressurePa = 0.5 * densityKgM3 * velocityMs * velocityMs;
+  const reynoldsC = (velocityMs * chordLengthM) / nuM2S;
+
+  return {
+    velocityMs,
+    chordLengthM,
+    tempC,
+    tempK,
+    pressurePa,
+    pressureHpa: pressurePa / 100,
+    densityKgM3,
+    muPaS,
+    nuM2S,
+    speedOfSoundMs,
+    mach,
+    dynamicPressurePa,
+    dynamicPressureKpa: dynamicPressurePa / 1000,
+    reynoldsC,
+  };
+}

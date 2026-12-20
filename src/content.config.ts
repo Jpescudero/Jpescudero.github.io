@@ -32,7 +32,7 @@ const projects = defineCollection({
         title: z.string(),
         description: z.string(),
         phase: z.enum(['planned', 'live']).default('planned'),
-        engine: z.enum(['plotly-json', 'echarts-json', 'pyodide']).default('plotly-json'),
+        engine: z.enum(['plotly-json', 'echarts-json', 'pyodide', 'ts-solver']).default('plotly-json'),
         datasetPath: z.string().optional(),
         parameters: z
           .array(

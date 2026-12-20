@@ -1,0 +1,93 @@
+---
+title: "2D Airfoil Aerodynamics & Boundary-Layer Lab"
+subtitle: "Live Coupled Inviscid–Viscous Solver (mfoil TS Port) · NACA & Custom .dat · Web Worker Polars"
+summary: "Interactive 2D airfoil simulator running a pure TypeScript port of Krzysztof Fidkowski's MIT-licensed mfoil coupled panel + integral boundary-layer solver directly in your browser—built for fast pre-wind-tunnel orders of magnitude."
+date: 2026-12-20
+featured: true
+status: "finished"
+domain: "Aerodynamics & Boundary Layer"
+tags:
+  - "Aerodynamics"
+  - "Boundary Layer"
+  - "mfoil"
+  - "XFOIL"
+  - "Live Simulator"
+coverImage: "/images/projects/airfoil-boundary-layer/nominal-cp-and-bl-comparison.png"
+coverAlt: "Validation comparison of Cp(x) and boundary-layer distributions between mfoil and XFOIL 6.99 on NACA 4412"
+repoUrl: "https://github.com/Jpescudero/Xfoil_Matlab"
+notebookUrl: "https://github.com/Jpescudero/Xfoil_Matlab/blob/master/notebooks/mfoil_aerodynamics_and_boundary_layer.ipynb"
+metrics:
+  - label: "Golden Suite"
+    value: "5 / 5 Match"
+  - label: "Nominal ΔCL vs XFOIL"
+    value: "0.05%"
+  - label: "Nominal ΔCD vs XFOIL"
+    value: "0.13%"
+  - label: "Linear Solve"
+    value: "Exact Schur"
+interactiveLab:
+  id: "airfoil-boundary-layer"
+  title: "Live 2D Airfoil & Boundary-Layer Simulator"
+  description: "Evaluate parametric NACA 4/5-digit sections or upload any Selig/Lednicer .dat airfoil in real time—complete with free e^N or forced x_tr transition, wind-tunnel/ISA flight conversion, -Cp(x), BL distributions, and Web Worker polars."
+  phase: "live"
+  engine: "ts-solver"
+  parameters:
+    - symbol: "α"
+      name: "Angle of Attack"
+      range: "−12° to +18°"
+      unit: "deg"
+    - symbol: "Re"
+      name: "Chord Reynolds Number"
+      range: "5×10⁴ to 10⁷"
+      unit: "dimensionless"
+    - symbol: "M"
+      name: "Freestream Mach Number"
+      range: "0.00 to 0.65"
+      unit: "Kármán–Tsien"
+    - symbol: "N_crit"
+      name: "Critical Amplification"
+      range: "1.0 to 14.0"
+      unit: "e^N"
+---
+
+import FigureGallery from '@/components/FigureGallery.astro';
+
+## What You Are Simulating
+
+This laboratory extends the flat-plate boundary-layer solver to **arbitrary lifting 2D airfoils**, executing a coupled linear-vortex panel method and Drela-style integral boundary-layer solver (**MIT-licensed `mfoil`** ported to pure TypeScript) entirely client-side inside a dedicated **Web Worker**:
+
+- **Geometry input**: Generate parametric **NACA 4-digit** airfoils (`m`, `p`, `t`), enter **NACA 5-digit** designations (`23012`), pick classic benchmarks (`NACA 4412`, `0012`, `2412`, `23012`, `Clark Y`), or upload/paste any **Selig or Lednicer `.dat`** file with automatic chord normalization, winding check, and curvature-based or cosine spline repaneling.
+- **Exact Schur-complement global Newton step**: By exploiting the block-bidiagonal structure of the boundary-layer residual Jacobian along lower, upper, and wake surfaces, the dense LU factorization is reduced from `(4·Nsys)²` (`~920×920`) down to `Nsys²` (`~230×230`) while remaining mathematically exact to machine precision (`~10⁻¹²` vs `spsolve`).
+- **Wind tunnel & ISA flight orders of magnitude**: Flip to **Card 02** to drive the solver directly from tunnel velocity, chord, temperature, and pressure—or standard ICAO ISA flight altitude and Pitot airspeed via `isaAtmosphere.ts`—returning `CL`, `CD` (`CD_f` vs `CD_p`), `L/D`, `Cm`, spanwise loads `L'` / `D'` [N/m], and quick physical alerts (laminar separation bubbles, `M_crit` proximity, and trailing-edge separation).
+- **Non-blocking polar sweeps**: Switch Viewport 02 to the **Polar** tab to run two-branch continuation sweeps (`CL(α)` and `CL–CD`) on demand in the background Worker, with live progress, cancellation, and click-to-jump operating points.
+
+> **Complete mathematical formulation, Python source, and XFOIL 6.99 benchmarks** live in [`Jpescudero/Xfoil_Matlab`](https://github.com/Jpescudero/Xfoil_Matlab). This Phase 1 module focuses strictly on 2D subsonic aerodynamics and boundary-layer analysis (icing accretion & IPS thermal protection will be published as a separate project).
+
+---
+
+## Automated Verification (`mfoil` TS Port vs. Python Reference & XFOIL 6.99)
+
+The pure TypeScript engine (`src/lib/simulations/airfoil/`) is verified automatically via `npm test` against **5 golden reference cases** exported from `Jpescudero/Xfoil_Matlab/web_contract/validation_cases.json` (`naca4412_nominal`, `naca0012_symmetric`, `naca2412_moderate_re`, `naca23012_5digit`, and `clark_y_custom_dat`):
+
+- `|ΔCL| < 5×10⁻⁷` (requirement: `< 1×10⁻⁴`)
+- `|ΔCD| < 4×10⁻⁷` (requirement: `< 5×10⁻⁵`)
+- `|ΔCm| < 5×10⁻⁷` (requirement: `< 1×10⁻⁴`)
+- `|Δx_tr| < 5×10⁻⁷` (requirement: `< 1×10⁻³`)
+- Analytical closure & station Jacobians verified against central finite differences (`ping_test`-style checks).
+
+<FigureGallery
+  items={[
+    {
+      src: '/images/projects/airfoil-boundary-layer/nominal-cp-and-bl-comparison.png',
+      alt: 'NACA 4412 nominal validation comparing Cp(x), Ue/Vinf, delta*, theta, Cf, and H between mfoil and XFOIL 6.99',
+      title: 'Nominal Cp & Boundary-Layer Validation (NACA 4412)',
+      caption: 'Re = 3×10⁵, α = 3°, M = 0.107, N_crit = 9 — mfoil vs. XFOIL 6.99 reference distributions.',
+    },
+    {
+      src: '/images/projects/airfoil-boundary-layer/polar-sweep-comparison.png',
+      alt: 'NACA 4412 alpha sweep validation from -4 to 14 degrees comparing CL, CD, Cm, and transition x_tr against XFOIL 6.99',
+      title: 'Alpha Sweep Validation (−4° to +14°)',
+      caption: 'Two-branch continuation sweep comparing lift, drag polar, pitching moment, and upper transition location.',
+    },
+  ]}
+/>

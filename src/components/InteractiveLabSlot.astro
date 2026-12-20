@@ -11,7 +11,7 @@ interface Props {
   title: string;
   description: string;
   phase?: 'planned' | 'live';
-  engine?: 'plotly-json' | 'echarts-json' | 'pyodide';
+  engine?: 'plotly-json' | 'echarts-json' | 'pyodide' | 'ts-solver';
   datasetPath?: string;
   parameters?: ParameterSpec[];
 }
@@ -30,6 +30,7 @@ const engineLabels = {
   'plotly-json': 'Plotly.js + Precomputed Python JSON',
   'echarts-json': 'Apache ECharts + Precomputed Python JSON',
   pyodide: 'Pyodide (In-Browser Python Solver)',
+  'ts-solver': 'TypeScript Coupled Solver (Web Worker)',
 };
 ---
 

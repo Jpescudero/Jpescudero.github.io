@@ -1,0 +1,564 @@
+---
+/**
+ * Live interactive 2D Airfoil & Boundary-Layer Simulator (TypeScript port of mfoil).
+ *
+ * Layout mirrors `BoundaryLayerLab.astro`:
+ *  - Two synchronized side-by-side viewports:
+ *      01 // Airfoil & Boundary Layer (geometry, scaled delta* lam/turb, stag, x_tr, Cp/streamlines)
+ *      02 // Tabbed Diagnostics (-Cp(x) inverted | Cf & deltaStar/H | On-demand Polar in Web Worker)
+ *  - Animated Dual-Card Parameter Deck (3D flip):
+ *      Card 01 // Dimensionless & Geometry (NACA 4/5-digit, presets, .dat upload/paste, alpha, Re, M, N_crit, x_tr)
+ *      Card 02 // Wind Tunnel / Real Aircraft ISA (reuses isaAtmosphere.ts for Re, M, L', D', alerts)
+ *  - Persistent 6-cell telemetry strip + actionable aerodynamic alerts bar.
+ */
+interface Props {
+  notebookUrl?: string;
+}
+
+const { notebookUrl } = Astro.props;
+---
+
+<section
+  id="interactive-lab"
+  class="not-prose editorial-card my-8 overflow-hidden"
+>
+  <div id="airfoil-sim-root" class="relative z-10">
+    <!-- Top Simulator Header -->
+    <div class="orano-hatch border-b border-[var(--border)] px-5 py-4 sm:px-7">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="h-2.5 w-2.5 bg-[#e88d55]" aria-hidden="true"></span>
+          <div>
+            <h2 class="font-display text-sm font-medium uppercase tracking-[0.18em] text-[var(--fg)] sm:text-base">
+              Live 2D Airfoil &amp; Boundary-Layer Simulator
+            </h2>
+            <p class="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
+              Coupled Inviscid&ndash;Viscous Panel Solver (mfoil TS port, Schur complement) &middot; Web Worker Polar Engine
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            id="af-status-badge"
+            class="border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--fg)]"
+          >
+            INIT&hellip;
+          </span>
+          <span
+            id="af-naca-badge"
+            class="border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#c85a2b] dark:text-[#e88d55]"
+          >
+            NACA 4412
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dual Side-by-Side Synchronized Viewports -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-2">
+      <!-- VIEWPORT 01: Airfoil & Boundary Layer -->
+      <div class="flex flex-col border-b border-[var(--border)] lg:border-r lg:border-b-0">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="flex items-center gap-2.5">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)]">
+              01 // Airfoil &amp; BL
+            </span>
+            <span class="inline-flex items-center gap-1 text-[#3e5c76] dark:text-[#748cab]">
+              <span class="inline-block h-[3px] w-2.5 bg-[#3e5c76] dark:bg-[#748cab]"></span>Lam
+            </span>
+            <span class="inline-flex items-center gap-1 text-[#c85a2b] dark:text-[#e88d55]">
+              <span class="inline-block h-[3px] w-2.5 bg-[#c85a2b] dark:bg-[#e88d55]"></span>Turb
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="af-btn-cpvec" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--fg-muted)] transition cursor-pointer">
+              C<sub>p</sub> Vec
+            </button>
+            <button type="button" id="af-btn-stream" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--fg-muted)] transition cursor-pointer">
+              Stream
+            </button>
+            <select
+              id="af-select-blscale"
+              aria-label="Boundary layer visual scale"
+              class="border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 font-mono text-[9px] text-[var(--fg)] cursor-pointer"
+            >
+              <option value="6">&delta;* &times;6</option>
+              <option value="12" selected>&delta;* &times;12</option>
+              <option value="20">&delta;* &times;20</option>
+            </select>
+          </div>
+        </div>
+        <div class="relative h-[285px] w-full sm:h-[325px]">
+          <canvas
+            id="af-viewport-canvas"
+            data-cursor="card"
+            data-cursor-label="PROBE"
+            class="block h-full w-full touch-none"
+          ></canvas>
+        </div>
+      </div>
+
+      <!-- VIEWPORT 02: Tabbed Engineering Charts -->
+      <div class="flex flex-col">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="tablist" aria-label="Diagnostic charts">
+            <button type="button" role="tab" data-af-tab="cp" aria-selected="true" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
+              &minus;C<sub>p</sub>(x)
+            </button>
+            <button type="button" role="tab" data-af-tab="bl" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
+              BL Dist.
+            </button>
+            <button type="button" role="tab" data-af-tab="polar" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
+              Polar
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="af-ctrl-cp-inv">
+              <button type="button" id="af-btn-cpinv" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+                Inviscid Ref
+              </button>
+            </span>
+            <span id="af-ctrl-bl-metric" class="hidden inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]">
+              <button type="button" data-af-blm="delta_star" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">&delta;*/c</button>
+              <button type="button" data-af-blm="H" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">H(x)</button>
+            </span>
+            <span id="af-probe-readout" class="hidden text-[9.5px] text-[var(--fg-muted)] sm:inline">
+              x/c = 0.35
+            </span>
+          </div>
+        </div>
+
+        <div class="relative h-[285px] w-full sm:h-[325px]">
+          <canvas
+            id="af-chart-canvas"
+            data-cursor="card"
+            data-cursor-label="INSPECT"
+            class="block h-full w-full touch-none"
+          ></canvas>
+        </div>
+
+        <!-- On-demand Polar Sweep Controls (visible on Polar tab) -->
+        <div id="af-polar-bar" class="hidden flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg)]/70 px-4 py-2 font-mono text-[10px]">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="text-[var(--fg-muted)]">&alpha;<sub>min</sub></label>
+            <input id="af-polar-min" type="number" step="1" value="-4" class="w-12 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-center text-[10px] text-[var(--fg)]" />
+            <label class="text-[var(--fg-muted)]">&alpha;<sub>max</sub></label>
+            <input id="af-polar-max" type="number" step="1" value="12" class="w-12 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-center text-[10px] text-[var(--fg)]" />
+            <label class="text-[var(--fg-muted)]">&Delta;&alpha;</label>
+            <input id="af-polar-step" type="number" step="0.5" min="0.5" max="4" value="1.0" class="w-12 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-center text-[10px] text-[var(--fg)]" />
+          </div>
+          <div class="flex items-center gap-2">
+            <div class="hidden h-1.5 w-16 overflow-hidden border border-[var(--border)] bg-[var(--bg)] sm:block">
+              <div id="af-polar-fill" class="h-full w-0 bg-[#c85a2b] transition-all duration-150 dark:bg-[#e88d55]"></div>
+            </div>
+            <span id="af-polar-progress" class="text-[9.5px] text-[var(--fg-muted)]">Idle</span>
+            <button
+              type="button"
+              id="af-btn-polar"
+              class="border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-2.5 py-0.5 font-display text-[9.5px] font-medium uppercase tracking-[0.14em] text-[var(--accent-contrast)] transition hover:opacity-85 cursor-pointer"
+            >
+              Run Polar
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         DUAL-CARD PARAMETER DECK BAR (Card 01 Dimensionless/Geometry <-> Card 02 Wind Tunnel / ISA)
+         ===================================================================== -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/80 px-5 py-3 sm:px-7">
+      <div
+        role="tablist"
+        aria-label="Parameter card selector"
+        class="relative inline-grid grid-cols-2 border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-0.5"
+      >
+        <span
+          id="af-mode-indicator"
+          aria-hidden="true"
+          class="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] bg-[var(--accent-strong)]"
+        ></span>
+        <button
+          type="button"
+          role="tab"
+          data-af-card="dimensionless"
+          aria-selected="true"
+          class="relative z-10 px-3 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] transition-colors sm:px-4 sm:text-[11px] cursor-pointer"
+        >
+          Card 01 // Geometry &amp; Flow
+        </button>
+        <button
+          type="button"
+          role="tab"
+          data-af-card="tunnel"
+          aria-selected="false"
+          class="relative z-10 px-3 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] transition-colors sm:px-4 sm:text-[11px] cursor-pointer"
+        >
+          Card 02 // Wind Tunnel &amp; ISA
+        </button>
+      </div>
+
+      <button
+        type="button"
+        id="af-btn-flip"
+        class="sim-flip-cta group inline-flex items-center gap-2.5 border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)] transition hover:border-[#c85a2b] hover:bg-[var(--bg-subtle)] dark:hover:border-[#e88d55] sm:text-[11px] cursor-pointer"
+      >
+        <span class="sim-flip-dot h-2 w-2 bg-[#c85a2b] dark:bg-[#e88d55]" aria-hidden="true"></span>
+        <span id="af-flip-label">Flip to Wind Tunnel / ISA Card</span>
+        <span class="font-mono text-xs" aria-hidden="true">&rlarr;</span>
+      </button>
+    </div>
+
+    <!-- Animated 3D Card Stage -->
+    <div class="sim-card-stage relative overflow-hidden border-b border-[var(--border)]">
+      <div
+        id="af-mode-scanline"
+        aria-hidden="true"
+        class="pointer-events-none absolute top-0 right-0 left-0 z-20 h-[2px] origin-left scale-x-0 bg-gradient-to-r from-[#748cab] via-[#e88d55] to-[#f0ebd8]"
+      ></div>
+
+      <!-- CARD 01: DIMENSIONLESS PHYSICS & AIRFOIL GEOMETRY -->
+      <div id="af-deck-dim" class="sim-card-face">
+        <!-- Classic Presets & Geometry Source Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/40 px-5 py-2.5 sm:px-7">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Classics:</span>
+            <button type="button" data-af-preset="naca4412" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">4412</button>
+            <button type="button" data-af-preset="naca0012" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">0012</button>
+            <button type="button" data-af-preset="naca2412" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">2412</button>
+            <button type="button" data-af-preset="naca23012" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">23012</button>
+            <button type="button" data-af-preset="clark_y" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">Clark Y (.dat)</button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Source:</span>
+            <button type="button" data-af-gmode="naca4" class="border px-2 py-0.5 font-mono text-[9.5px] uppercase transition cursor-pointer">NACA 4</button>
+            <button type="button" data-af-gmode="naca5" class="border px-2 py-0.5 font-mono text-[9.5px] uppercase transition cursor-pointer">NACA 5</button>
+            <button type="button" data-af-gmode="dat" class="border px-2 py-0.5 font-mono text-[9.5px] uppercase transition cursor-pointer">.dat Upload</button>
+          </div>
+        </div>
+
+        <!-- Geometry Editors -->
+        <div class="border-b border-[var(--border)] bg-[var(--bg)]/25 px-5 py-3.5 sm:px-7">
+          <!-- NACA 4-Digit Parametric -->
+          <div id="af-panel-naca4" class="grid gap-4 sm:grid-cols-3">
+            <div>
+              <div class="flex justify-between font-mono text-[10.5px]">
+                <label for="af-slider-m" class="text-[var(--fg)]">Max Camber (<span class="text-[var(--fg-muted)]">m</span>)</label>
+                <span id="af-val-m" class="font-semibold text-[#c85a2b] dark:text-[#e88d55]">4%</span>
+              </div>
+              <input id="af-slider-m" type="range" min="0" max="9" step="1" value="4" class="sim-slider mt-2 w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-mono text-[10.5px]">
+                <label for="af-slider-p" class="text-[var(--fg)]">Camber Pos. (<span class="text-[var(--fg-muted)]">p</span>)</label>
+                <span id="af-val-p" class="font-semibold text-[var(--fg)]">40%</span>
+              </div>
+              <input id="af-slider-p" type="range" min="1" max="9" step="1" value="4" class="sim-slider mt-2 w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-mono text-[10.5px]">
+                <label for="af-slider-t" class="text-[var(--fg)]">Thickness (<span class="text-[var(--fg-muted)]">t/c</span>)</label>
+                <span id="af-val-t" class="font-semibold text-[var(--fg)]">12%</span>
+              </div>
+              <input id="af-slider-t" type="range" min="4" max="24" step="1" value="12" class="sim-slider mt-2 w-full" />
+            </div>
+          </div>
+
+          <!-- NACA 5-Digit -->
+          <div id="af-panel-naca5" class="hidden flex flex-wrap items-center gap-3 font-mono text-xs">
+            <label for="af-input-naca5" class="text-[var(--fg-muted)]">5-Digit Designation (2X0TT):</label>
+            <input id="af-input-naca5" type="text" maxlength="5" value="23012" class="w-24 border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-center font-semibold text-[var(--fg)]" />
+            <button type="button" id="af-btn-naca5" class="border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3 py-1 font-display text-[10px] uppercase tracking-[0.14em] text-[var(--accent-contrast)] cursor-pointer">
+              Apply
+            </button>
+          </div>
+
+          <!-- Custom .dat Upload / Paste -->
+          <div id="af-panel-dat" class="hidden space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+              <div class="flex flex-wrap items-center gap-2">
+                <input id="af-dat-file" type="file" accept=".dat,.txt" class="text-[10px] text-[var(--fg-muted)] file:mr-2 file:border file:border-[var(--border-strong)] file:bg-[var(--bg)] file:px-2.5 file:py-1 file:font-mono file:text-[10px] file:text-[var(--fg)] file:cursor-pointer" />
+                <span class="text-[var(--fg-muted)]">Selig or Lednicer auto-detected</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-[var(--fg-muted)]">Repanel:</span>
+                <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]">
+                  <button type="button" data-af-repanel="curvature" class="px-2 py-0.5 text-[9px] uppercase transition cursor-pointer">Curvature</button>
+                  <button type="button" data-af-repanel="cosine" class="px-2 py-0.5 text-[9px] uppercase transition cursor-pointer">Cosine</button>
+                </div>
+                <button type="button" id="af-btn-apply-dat" class="border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-2.5 py-1 font-display text-[9.5px] uppercase tracking-[0.12em] text-[var(--accent-contrast)] cursor-pointer">
+                  Apply .dat
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="af-dat-textarea"
+              rows="3"
+              placeholder="Paste Selig or Lednicer airfoil coordinates here..."
+              class="w-full border border-[var(--border)] bg-[var(--bg)] p-2 font-mono text-[10px] leading-snug text-[var(--fg)] focus:border-[var(--border-strong)] focus:outline-none"
+            ></textarea>
+          </div>
+        </div>
+
+        <!-- Flow Parameters Grid -->
+        <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-5">
+          <div>
+            <div class="flex items-center justify-between gap-1">
+              <label for="af-slider-alpha" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">AoA (&alpha;)</label>
+              <div class="flex items-center gap-1">
+                <span id="af-val-alpha" class="hidden font-mono text-xs font-semibold">+3.0&deg;</span>
+                <input id="af-input-alpha" type="number" step="0.5" min="-15" max="24" value="3.0" aria-label="Angle of attack in degrees" class="w-14 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-right font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]" />
+                <span class="font-mono text-[10px] text-[var(--fg-muted)]">&deg;</span>
+              </div>
+            </div>
+            <input id="af-slider-alpha" type="range" min="-12" max="18" step="0.2" value="3" class="sim-slider mt-3 w-full" />
+            <div class="mt-1 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]"><span>&minus;12&deg;</span><span>+18&deg;</span></div>
+          </div>
+
+          <div>
+            <div class="flex justify-between">
+              <label for="af-slider-re" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">Reynolds</label>
+              <span id="af-val-re" class="font-mono text-xs font-semibold text-[var(--fg)]">3.00&times;10<sup>5</sup></span>
+            </div>
+            <input id="af-slider-re" type="range" min="0" max="1" step="0.005" value="0.338" class="sim-slider mt-3 w-full" />
+            <div class="mt-1 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]"><span>5&times;10<sup>4</sup></span><span>10<sup>7</sup></span></div>
+          </div>
+
+          <div>
+            <div class="flex justify-between">
+              <label for="af-slider-mach" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">Mach (<span class="normal-case">M</span>)</label>
+              <span id="af-val-mach" class="font-mono text-xs font-semibold text-[var(--fg)]">M 0.11</span>
+            </div>
+            <input id="af-slider-mach" type="range" min="0" max="0.65" step="0.01" value="0.11" class="sim-slider mt-3 w-full" />
+            <div class="mt-1 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]"><span>0.00</span><span>0.65 (KT)</span></div>
+          </div>
+
+          <div id="af-free-wrap">
+            <div class="flex justify-between">
+              <label for="af-slider-ncrit" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">e<sup>N</sup> (<span class="normal-case">N<sub>crit</sub></span>)</label>
+              <span id="af-val-ncrit" class="font-mono text-xs font-semibold text-[var(--fg)]">9.0</span>
+            </div>
+            <input id="af-slider-ncrit" type="range" min="1" max="14" step="0.5" value="9" class="sim-slider mt-3 w-full" />
+            <div class="mt-1 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]"><span>1 (dirty)</span><span>14 (quiet)</span></div>
+          </div>
+
+          <div id="af-forced-wrap" class="hidden space-y-2">
+            <div>
+              <div class="flex justify-between font-mono text-[9.5px]"><span>Trip Upper</span><span id="af-val-xtr-u" class="text-[#c85a2b] dark:text-[#e88d55]">0.15 c</span></div>
+              <input id="af-slider-xtr-u" type="range" min="0.02" max="0.98" step="0.01" value="0.15" class="sim-slider mt-1 w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-mono text-[9.5px]"><span>Trip Lower</span><span id="af-val-xtr-l" class="text-[#3e5c76] dark:text-[#748cab]">0.25 c</span></div>
+              <input id="af-slider-xtr-l" type="range" min="0.02" max="0.98" step="0.01" value="0.25" class="sim-slider mt-1 w-full" />
+            </div>
+          </div>
+
+          <div class="flex flex-col justify-between">
+            <span class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">Transition</span>
+            <div class="mt-2 grid grid-cols-2 gap-1.5">
+              <button type="button" data-af-trmode="free" class="border px-2 py-1.5 font-mono text-[10px] transition cursor-pointer">Free</button>
+              <button type="button" data-af-trmode="forced" class="border px-2 py-1.5 font-mono text-[10px] transition cursor-pointer">Forced</button>
+            </div>
+            <span class="mt-1 font-mono text-[9px] text-[var(--fg-muted)]">XTR trip / e<sup>N</sup></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 02: WIND TUNNEL & REAL AIRCRAFT ISA -->
+      <div id="af-deck-tunnel" class="sim-card-face hidden">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/40 px-5 py-2.5 sm:px-7">
+          <div class="inline-flex border border-[var(--border-strong)] bg-[var(--bg)] p-[1px]">
+            <button type="button" data-af-wtsub="direct" class="px-3 py-1 font-mono text-[10px] uppercase tracking-[0.1em] transition cursor-pointer">Direct Wind Tunnel</button>
+            <button type="button" data-af-wtsub="isa" class="px-3 py-1 font-mono text-[10px] uppercase tracking-[0.1em] transition cursor-pointer">ISA Flight (h, Pitot)</button>
+          </div>
+          <span class="font-mono text-[10px] text-[var(--fg-muted)]">Reuses ICAO isaAtmosphere.ts + Sutherland &mu;(T)</span>
+        </div>
+
+        <!-- Live Atmosphere Telemetry Banner -->
+        <div class="grid grid-cols-2 gap-px border-b border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
+          <div class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Static P</div>
+            <div id="af-wt-p" class="font-mono text-xs font-semibold text-[var(--fg)]">1013.3 hPa</div>
+          </div>
+          <div class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Density &rho;</div>
+            <div id="af-wt-rho" class="font-mono text-xs font-semibold text-[var(--fg)]">1.225 kg/m&sup3;</div>
+          </div>
+          <div class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Viscosity &nu;</div>
+            <div id="af-wt-nu" class="font-mono text-xs font-semibold text-[var(--fg)]">1.46&times;10<sup>&minus;5</sup> m&sup2;/s</div>
+          </div>
+          <div class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Dyn. Press. q</div>
+            <div id="af-wt-q" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">0.63 kPa</div>
+          </div>
+          <div class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Mach</div>
+            <div id="af-wt-m" class="font-mono text-xs font-semibold text-[var(--fg)]">M 0.09</div>
+          </div>
+          <div class="orano-hatch bg-[var(--bg-subtle)] px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase text-[var(--fg-muted)]">Computed Re<sub>c</sub></div>
+            <div id="af-wt-re" class="font-display text-sm font-medium text-[var(--fg)]">3.06&times;10<sup>5</sup></div>
+          </div>
+        </div>
+
+        <!-- Direct Wind Tunnel Sliders -->
+        <div id="af-wt-direct-panel" class="grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-4">
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-wt-v" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Tunnel V</label>
+              <span id="af-val-wt-v" class="font-semibold text-[#c85a2b] dark:text-[#e88d55]">32.0 m/s</span>
+            </div>
+            <input id="af-slider-wt-v" type="range" min="3" max="180" step="1" value="32" class="sim-slider mt-3 w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-wt-c" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Chord c</label>
+              <span id="af-val-wt-c" class="font-semibold text-[var(--fg)]">0.14 m</span>
+            </div>
+            <input id="af-slider-wt-c" type="range" min="0.05" max="3.0" step="0.01" value="0.14" class="sim-slider mt-3 w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-wt-t" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Air Temp T</label>
+              <span id="af-val-wt-t" class="font-semibold text-[var(--fg)]">+15.0 &deg;C</span>
+            </div>
+            <input id="af-slider-wt-t" type="range" min="-40" max="50" step="1" value="15" class="sim-slider mt-3 w-full" />
+          </div>
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-wt-p" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Static P</label>
+              <span id="af-val-wt-p" class="font-semibold text-[var(--fg)]">1013 hPa</span>
+            </div>
+            <input id="af-slider-wt-p" type="range" min="250" max="3000" step="5" value="1013" class="sim-slider mt-3 w-full" />
+          </div>
+        </div>
+
+        <!-- ISA Flight Sliders -->
+        <div id="af-wt-isa-panel" class="hidden grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-4">
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-alt" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Altitude h</label>
+              <span id="af-val-alt" class="font-semibold text-[var(--fg)]">0 m &middot; SL</span>
+            </div>
+            <input id="af-slider-alt" type="range" min="0" max="14000" step="100" value="0" class="sim-slider mt-3 w-full" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between font-mono text-[10.5px]">
+              <label for="af-slider-oat" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">OAT</label>
+              <div class="flex items-center gap-1.5">
+                <span id="af-val-oat" class="font-semibold text-[#c85a2b] dark:text-[#e88d55]">+15.0 &deg;C</span>
+                <button type="button" id="af-btn-isa-reset" class="border border-[var(--border)] px-1 py-0.5 text-[8px] uppercase text-[var(--fg-muted)] cursor-pointer">=ISA</button>
+              </div>
+            </div>
+            <input id="af-slider-oat" type="range" min="-75" max="45" step="0.5" value="15" class="sim-slider mt-3 w-full" />
+          </div>
+          <div>
+            <div class="flex items-center justify-between font-mono text-[10.5px]">
+              <label for="af-slider-isa-speed" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Airspeed</label>
+              <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]">
+                <button type="button" data-af-spdmode="cas" class="px-1.5 py-0.5 text-[8.5px] cursor-pointer">IAS</button>
+                <button type="button" data-af-spdmode="tas" class="px-1.5 py-0.5 text-[8.5px] cursor-pointer">TAS</button>
+              </div>
+            </div>
+            <input id="af-slider-isa-speed" type="range" min="15" max="200" step="1" value="75" class="sim-slider mt-3 w-full" />
+            <div id="af-val-isa-speed" class="mt-1 font-mono text-[9px] text-[#c85a2b] dark:text-[#e88d55]">75.0 m/s TAS</div>
+          </div>
+          <div>
+            <div class="flex justify-between font-mono text-[10.5px]">
+              <label for="af-slider-isa-chord" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Chord c</label>
+              <span id="af-val-isa-chord" class="font-semibold text-[var(--fg)]">1.50 m</span>
+            </div>
+            <input id="af-slider-isa-chord" type="range" min="0.2" max="5.0" step="0.05" value="1.5" class="sim-slider mt-3 w-full" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Actionable 6-Cell Engineering Telemetry Strip -->
+    <div class="grid grid-cols-2 gap-px border-b border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Lift <span class="normal-case">C<sub>L</sub></span></div>
+        <div id="af-out-cl" class="mt-1 font-display text-base font-medium text-[#c85a2b] dark:text-[#e88d55]">—</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Drag <span class="normal-case">C<sub>D</sub></span></div>
+        <div id="af-out-cd" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">—</div>
+        <div id="af-out-cd-split" class="font-mono text-[9px] text-[var(--fg-muted)]">f: — &middot; p: —</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Glide <span class="normal-case">L/D</span></div>
+        <div id="af-out-ld" class="mt-1 font-display text-base font-medium text-[var(--fg)]">—</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Moment <span class="normal-case">C<sub>m,c/4</sub></span></div>
+        <div id="af-out-cm" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">—</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Trans. <span class="normal-case">x<sub>tr</sub> (U/L)</span></div>
+        <div id="af-out-xtr" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">— / —</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div id="af-lbl-6" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Critical <span class="normal-case">M<sub>crit</sub></span></div>
+        <div id="af-out-6" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">—</div>
+        <div id="af-sub-6" class="font-mono text-[9px] text-[var(--fg-muted)]">Cp_min = —</div>
+      </div>
+    </div>
+
+    <!-- Actionable Quick Alerts Strip -->
+    <div id="af-alerts-bar" class="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)]/50 px-5 py-2.5 sm:px-7">
+      <span class="font-mono text-[10px] text-[var(--fg-muted)]">Initializing coupled solver&hellip;</span>
+    </div>
+
+    <!-- Model Scope & Limitations -->
+    <details class="bg-[var(--bg)]/40 px-5 py-3 text-xs text-[var(--fg-muted)] sm:px-7">
+      <summary class="cursor-pointer select-none font-display text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--fg)] transition hover:text-[#c85a2b] dark:hover:text-[#e88d55]">
+        Model Scope &amp; Limitations (2D Subsonic Coupled Solver)
+      </summary>
+      <div class="mt-3 grid gap-3 border-t border-[var(--border)]/60 pt-3 font-sans text-[11px] leading-relaxed sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">1. Subsonic K&aacute;rm&aacute;n&ndash;Tsien</div>
+          <p class="mt-1">Valid strictly below M<sub>crit</sub>. Normal shocks, transonic wave drag, and supersonic pockets are not resolved; alerts flag when Cp<sub>min</sub> approaches Cp*(M).</p>
+        </div>
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">2. Integral 2D BL (mfoil)</div>
+          <p class="mt-1">Uses linear-vortex panels coupled to Drela-style integral BL equations with Squire&ndash;Young wake drag. Deep stall and large separated zones exceed steady IBL assumptions.</p>
+        </div>
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">3. Transition Modeling</div>
+          <p class="mt-1">Free transition uses 2D e<sup>N</sup> Tollmien&ndash;Schlichting amplification (N<sub>crit</sub>); optional forced trips pin x<sub>tr</sub> directly. 3D crossflow and surface roughness are omitted.</p>
+        </div>
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">4. Phase 1 Scope</div>
+          <p class="mt-1">Pure 2D aerodynamics and boundary-layer sizing for pre-wind-tunnel estimates. Icing accretion and IPS thermal modeling will be shipped as a separate lab.</p>
+        </div>
+      </div>
+    </details>
+
+    {
+      notebookUrl && (
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg)]/50 px-5 py-3 text-xs text-[var(--fg-muted)] sm:px-7">
+          <span>
+            Full validation against XFOIL 6.99, mathematical derivations &amp; interactive notebook live on GitHub.
+          </span>
+          <a
+            href={notebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor-label="NOTEBOOK"
+            class="font-display text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--fg)] transition hover:text-[var(--fg-muted)]"
+          >
+            Open Jupyter Notebook &nearr;
+          </a>
+        </div>
+      )
+    }
+  </div>
+</section>
+
+<script>
+  import '@/scripts/airfoil-lab';
+</script>
