@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#748cab" stroke-opacity="0.14" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="iceGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f4f8fc" stop-opacity="0.88"/>
+      <stop offset="65%" stop-color="#56ccf2" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.3"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#0d1321"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+
+  <!-- Droplet trajectories -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 0 185 Q 260 185 455 150 T 1200 110" stroke="#748cab" stroke-opacity="0.35" stroke-width="1.6"/>
+    <path d="M 0 225 Q 260 225 460 198 T 1200 180" stroke="#748cab" stroke-opacity="0.35" stroke-width="1.6"/>
+    <path d="M 0 265 Q 250 265 405 256" stroke="#e88d55" stroke-opacity="0.72" stroke-width="2" stroke-dasharray="7 5"/>
+    <path d="M 0 295 Q 240 295 362 292" stroke="#e88d55" stroke-opacity="0.8" stroke-width="2"/>
+    <path d="M 0 325 Q 240 325 352 325" stroke="#e88d55" stroke-opacity="0.85" stroke-width="2.2"/>
+    <path d="M 0 355 Q 240 355 362 358" stroke="#e88d55" stroke-opacity="0.8" stroke-width="2"/>
+    <path d="M 0 385 Q 250 385 405 394" stroke="#56ccf2" stroke-opacity="0.72" stroke-width="2" stroke-dasharray="7 5"/>
+    <path d="M 0 425 Q 260 425 460 452 T 1200 470" stroke="#748cab" stroke-opacity="0.35" stroke-width="1.6"/>
+    <path d="M 0 465 Q 260 465 455 500 T 1200 540" stroke="#748cab" stroke-opacity="0.35" stroke-width="1.6"/>
+  </g>
+
+  <!-- Accreted multi-step ice layers around LE -->
+  <path d="M 520 224 C 440 228 360 250 326 290 C 310 310 310 340 326 360 C 360 400 440 422 520 426" fill="url(#iceGrad)" stroke="#f4f8fc" stroke-width="2.2"/>
+  <path d="M 520 232 C 448 236 376 258 345 294 C 332 311 332 339 345 356 C 376 392 448 414 520 418" fill="none" stroke="#bfdbfe" stroke-opacity="0.6" stroke-width="1.4"/>
+  <path d="M 520 240 C 455 244 392 266 362 299 C 350 313 350 337 362 351 C 392 384 455 406 520 410" fill="none" stroke="#bfdbfe" stroke-opacity="0.45" stroke-width="1.2"/>
+
+  <!-- Base airfoil -->
+  <path d="M 1110 325 C 940 278 690 225 520 246 C 425 258 378 292 378 325 C 378 358 425 392 520 404 C 690 425 940 372 1110 325 Z" fill="#1d2d44" stroke="#f0ebd8" stroke-width="2.5"/>
+
+  <!-- Impingement & stagnation markers -->
+  <circle cx="378" cy="325" r="6" fill="#f0ebd8" stroke="#0d1321" stroke-width="2"/>
+  <circle cx="435" cy="264" r="5.5" fill="#e88d55" stroke="#0d1321" stroke-width="2"/>
+  <circle cx="435" cy="386" r="5.5" fill="#56ccf2" stroke="#0d1321" stroke-width="2"/>
+
+  <!-- Editorial labels -->
+  <text x="58" y="64" fill="#9eb3cb" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" letter-spacing="3">PORTFOLIO LAB 03 // IN-FLIGHT ICING</text>
+  <text x="58" y="102" fill="#f0ebd8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="28" font-weight="600">2D Airfoil Icing &amp; Accretion</text>
+  <text x="58" y="576" fill="#9eb3cb" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13">Hess-Smith Laplace  ·  RK4 Schiller-Naumann  ·  1D Rough Messinger  ·  Multi-step Web Worker</text>
+</svg>
