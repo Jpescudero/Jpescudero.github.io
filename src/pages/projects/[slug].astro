@@ -1,6 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import BoundaryLayerLab from '@/components/BoundaryLayerLab.astro';
 import InteractiveLabSlot from '@/components/InteractiveLabSlot.astro';
 import { SITE } from '@/config/site';
 
@@ -17,6 +18,8 @@ const { data } = project;
 const { Content, headings } = await render(project);
 
 const tocHeadings = headings.filter((h) => h.depth === 2 || h.depth === 3);
+const isLiveFlatPlateLab =
+  data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'flat-plate-boundary-layer';
 
 const formattedDate = data.date.toLocaleDateString('en-US', {
   year: 'numeric',
@@ -31,7 +34,7 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
 >
   <article class="mx-auto max-w-6xl px-4 pt-12 sm:px-6 lg:px-10">
     <!-- Breadcrumb -->
-    <nav aria-label="Breadcrumb" class="mb-8" data-hero-fade>
+    <nav aria-label="Breadcrumb" class="mb-7" data-hero-fade>
       <a
         href="/projects"
         data-cursor-label="BACK"
@@ -42,8 +45,8 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
       </a>
     </nav>
 
-    <!-- Project Header -->
-    <header class="border-b border-[var(--border)] pb-10">
+    <!-- Compact Technical Header -->
+    <header class="border-b border-[var(--border)] pb-8">
       <div class="flex flex-wrap items-center gap-3 font-mono text-xs" data-hero-fade>
         <span class="border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-display text-[11px] uppercase tracking-[0.18em] text-[var(--fg)]">
           {data.domain}
@@ -54,40 +57,18 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
         </time>
       </div>
 
-      <h1 class="display-hero mt-5 text-3xl text-[var(--fg)] sm:text-5xl">
+      <h1 class="display-hero mt-4 text-3xl text-[var(--fg)] sm:text-5xl">
         <span class="reveal-mask">
           <span class="block" data-hero-line>{data.title}</span>
         </span>
       </h1>
 
-      {
-        data.subtitle && (
-          <p class="mt-3 font-mono text-xs tracking-[0.1em] text-[var(--fg-muted)] sm:text-sm" data-hero-fade>
-            {data.subtitle}
-          </p>
-        )
-      }
-
-      <p class="mt-5 max-w-3xl text-base leading-relaxed text-[var(--fg-secondary)]" data-hero-fade>
+      <p class="mt-4 max-w-3xl text-base leading-relaxed text-[var(--fg-secondary)]" data-hero-fade>
         {data.summary}
       </p>
 
       <!-- Action Links -->
-      <div class="mt-7 flex flex-wrap items-center gap-3" data-hero-fade>
-        {
-          data.repoUrl && (
-            <a
-              href={data.repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-magnetic
-              data-cursor-label="CODE"
-              class="btn-primary"
-            >
-              <span>View GitHub Repository &nearr;</span>
-            </a>
-          )
-        }
+      <div class="mt-6 flex flex-wrap items-center gap-3" data-hero-fade>
         {
           data.notebookUrl && (
             <a
@@ -96,70 +77,49 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
               rel="noopener noreferrer"
               data-magnetic
               data-cursor-label="NOTEBOOK"
-              class="btn-secondary"
+              class="btn-primary"
             >
-              <span>Open Jupyter Notebook &nearr;</span>
+              <span>Equations &amp; Jupyter Notebook &nearr;</span>
             </a>
           )
         }
         {
-          data.interactiveLab && (
+          data.repoUrl && (
             <a
-              href="#interactive-lab"
-              data-cursor-label="LAB"
+              href={data.repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-magnetic
+              data-cursor-label="CODE"
               class="btn-secondary"
             >
-              <span class="h-1.5 w-1.5 bg-[var(--accent-strong)]"></span>
-              <span>{data.interactiveLab.phase === 'live' ? 'Launch Interactive Lab' : 'Phase 2 Interactive Lab'}</span>
+              <span>Python Solver Repo &nearr;</span>
             </a>
           )
         }
       </div>
-
-      <!-- Tags -->
-      <div class="mt-6 flex flex-wrap gap-1.5" data-hero-fade>
-        {
-          data.tags.map((tag) => (
-            <span class="border border-[var(--border)] bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 font-mono text-[11px] tracking-[0.06em] text-[var(--fg-secondary)]">
-              {tag}
-            </span>
-          ))
-        }
-      </div>
-
-      <!-- Metrics Strip (Orano Hatched Technical Boxes) -->
-      {
-        data.metrics.length > 0 && (
-          <dl class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4" data-reveal-group>
-            {data.metrics.map((m) => (
-              <div data-reveal-item class="orano-hatch border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3.5">
-                <dt class="font-sans text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
-                  {m.label}
-                </dt>
-                <dd class="mt-1.5 font-display text-base font-medium tracking-[0.06em] text-[var(--fg)]">
-                  {m.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )
-      }
     </header>
 
-    <!-- Cover Schematic / Hero Figure -->
-    <figure class="figure-frame my-10" data-reveal>
-      <img
-        src={data.coverImage}
-        alt={data.coverAlt}
-        class="figure-canvas max-h-[440px] object-contain p-4"
-      />
-      <figcaption class="px-3 py-2.5 text-center font-mono text-xs text-[var(--fg-muted)]">
-        {data.coverAlt}
-      </figcaption>
-    </figure>
+    <!-- Live Interactive Simulator RIGHT AT THE TOP (Hero Experience) -->
+    {
+      isLiveFlatPlateLab ? (
+        <BoundaryLayerLab notebookUrl={data.notebookUrl} />
+      ) : (
+        <figure class="figure-frame my-10" data-reveal>
+          <img
+            src={data.coverImage}
+            alt={data.coverAlt}
+            class="figure-canvas max-h-[440px] object-contain p-4"
+          />
+          <figcaption class="px-3 py-2.5 text-center font-mono text-xs text-[var(--fg-muted)]">
+            {data.coverAlt}
+          </figcaption>
+        </figure>
+      )
+    }
 
-    <!-- Content + Sticky Table of Contents -->
-    <div class="grid gap-12 lg:grid-cols-[minmax(0,1fr)_240px]">
+    <!-- Concise Technical Explanation + Verification Gallery -->
+    <div class="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_220px]">
       <div class="min-w-0">
         <div
           class="prose max-w-none prose-headings:scroll-mt-24 prose-a:no-underline hover:prose-a:underline prose-code:bg-[var(--bg-subtle)] prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-[0.85em] prose-code:before:content-none prose-code:after:content-none"
@@ -167,9 +127,8 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
           <Content />
         </div>
 
-        <!-- Phase 2 Interactive Lab Slot -->
         {
-          data.interactiveLab && (
+          data.interactiveLab && !isLiveFlatPlateLab && (
             <InteractiveLabSlot
               id={data.interactiveLab.id}
               title={data.interactiveLab.title}
@@ -192,6 +151,17 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
                 On this page
               </p>
               <ul class="mt-4 space-y-2.5 text-xs">
+                {isLiveFlatPlateLab && (
+                  <li>
+                    <a
+                      href="#interactive-lab"
+                      data-cursor-label="LAB"
+                      class="block font-display text-[11px] font-medium uppercase tracking-[0.16em] text-[#c85a2b] transition-colors hover:text-[var(--fg)] dark:text-[#e88d55]"
+                    >
+                      Live Simulator &uarr;
+                    </a>
+                  </li>
+                )}
                 {tocHeadings.map((h) => (
                   <li class={h.depth === 3 ? 'pl-3 border-l border-[var(--border)]' : ''}>
                     <a
@@ -203,17 +173,6 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
                     </a>
                   </li>
                 ))}
-                {data.interactiveLab && (
-                  <li class="border-t border-[var(--border)] pt-3">
-                    <a
-                      href="#interactive-lab"
-                      data-cursor-label="LAB"
-                      class="block font-display text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
-                    >
-                      Interactive Lab &rarr;
-                    </a>
-                  </li>
-                )}
               </ul>
             </div>
           </aside>

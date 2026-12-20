@@ -8,27 +8,6 @@ const allProjects = await getCollection('projects');
 const featuredProjects = allProjects
   .filter((p) => p.data.featured)
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
-
-const capabilities = [
-  {
-    code: '01',
-    title: 'Fluid Mechanics & Heat Transfer',
-    description:
-      'Boundary-layer theory, viscous incompressible flows, laminar-to-turbulent transition, and convective thermal management.',
-  },
-  {
-    code: '02',
-    title: 'Numerical Solvers & Verification',
-    description:
-      'Shooting methods (RK45 + Brent), finite-difference BVP solvers, and automated benchmark suites against analytical solutions.',
-  },
-  {
-    code: '03',
-    title: 'Scientific Python & Web Labs',
-    description:
-      'Object-oriented Python architectures (NumPy/SciPy/Matplotlib), reproducible Jupyter notebooks, and browser-ready parametric explorers.',
-  },
-];
 ---
 
 <BaseLayout title={SITE.title} description={SITE.shortBio}>
@@ -77,24 +56,24 @@ const capabilities = [
         <!-- Primary & Secondary Editorial CTAs -->
         <div class="mt-10 flex flex-wrap items-center gap-4" data-hero-fade>
           <a
-            href="/projects"
+            href="/projects/laminar-thermal-flat-plate"
             data-magnetic
-            data-cursor-label="EXPLORE"
+            data-cursor-label="SIMULATE"
             class="btn-primary"
           >
-            <span>Explore Projects</span>
+            <span>Open Live Simulator</span>
             <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
             </svg>
           </a>
 
           <a
-            href="/about"
+            href="/projects"
             data-magnetic
-            data-cursor-label="PROFILE"
+            data-cursor-label="PROJECTS"
             class="btn-secondary"
           >
-            <span>About &amp; CV</span>
+            <span>All Projects</span>
           </a>
         </div>
       </div>
@@ -137,59 +116,27 @@ const capabilities = [
         </div>
 
         <a
-          href="#focus-areas"
+          href="#selected-work"
           data-cursor-label="SCROLL"
           class="hidden items-center gap-3 sm:inline-flex"
         >
-          <span class="eyebrow-tech">Scroll to discover</span>
+          <span class="eyebrow-tech">Scroll to simulate</span>
           <span class="scroll-cue-line" aria-hidden="true"></span>
         </a>
       </div>
     </div>
   </section>
 
-  <!-- Core Engineering Pillars (Orano Boxed-Index Technical Grid) -->
-  <section id="focus-areas" class="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:px-10">
-    <div class="mb-10 flex items-center gap-3" data-reveal>
-      <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
-      <p class="eyebrow-tech">Core Technical Domains</p>
-    </div>
-
-    <div class="grid gap-6 sm:grid-cols-3" data-reveal-group>
-      {
-        capabilities.map((item) => (
-          <div
-            data-reveal-item
-            class="editorial-card corner-brackets group flex flex-col justify-between p-6 sm:p-7"
-          >
-            <div class="relative z-10">
-              <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
-                <span class="eyebrow-tech">Domain</span>
-                <span class="orano-index-box">{item.code}</span>
-              </div>
-              <h2 class="mt-5 font-display text-base font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
-                {item.title}
-              </h2>
-              <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
-                {item.description}
-              </p>
-            </div>
-          </div>
-        ))
-      }
-    </div>
-  </section>
-
-  <!-- Featured Projects -->
-  <section class="mx-auto max-w-6xl px-4 pt-24 sm:px-6 lg:px-10">
+  <!-- Selected Work / Interactive Engineering Simulators -->
+  <section id="selected-work" class="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:px-10">
     <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-6" data-reveal>
       <div>
         <div class="flex items-center gap-3">
           <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
-          <p class="eyebrow-tech">Selected Work</p>
+          <p class="eyebrow-tech">Interactive Solvers &amp; Engineering Work</p>
         </div>
         <h2 class="display-heading mt-3 text-2xl text-[var(--fg)] sm:text-3xl">
-          Featured Engineering Projects
+          Selected Work
         </h2>
       </div>
       <a
@@ -197,44 +144,13 @@ const capabilities = [
         data-cursor-label="ARCHIVE"
         class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
       >
-        <span>View All Projects</span>
+        <span>View All</span>
         <span aria-hidden="true">&rarr;</span>
       </a>
     </div>
 
     <div class="mt-10 grid gap-8" data-reveal-group>
       {featuredProjects.map((project, index) => <ProjectCard project={project} index={index} />)}
-    </div>
-  </section>
-
-  <!-- Interactive Architecture Roadmap Callout -->
-  <section class="mx-auto max-w-6xl px-4 pt-24 sm:px-6 lg:px-10" data-reveal>
-    <div class="editorial-card corner-brackets orano-hatch p-7 sm:p-10">
-      <div class="relative z-10 flex flex-col justify-between gap-8 md:flex-row md:items-center">
-        <div class="max-w-2xl">
-          <div class="inline-flex items-center gap-2.5">
-            <span class="h-2 w-2 bg-[var(--accent-strong)]" aria-hidden="true"></span>
-            <span class="eyebrow-tech">Roadmap &middot; Interactive Web Simulators</span>
-          </div>
-          <h2 class="display-heading mt-3 text-xl text-[var(--fg)] sm:text-2xl">
-            Built for live parametric exploration in the browser
-          </h2>
-          <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
-            Every case study is structured around Astro islands and typed simulation schemas, ready to host
-            real-time interactive sliders powered by Plotly.js / ECharts over precomputed Python datasets or
-            in-browser Pyodide solvers.
-          </p>
-        </div>
-        <a
-          href="/projects/laminar-thermal-flat-plate#interactive-lab"
-          data-magnetic
-          data-cursor-label="LAB"
-          class="btn-secondary shrink-0"
-        >
-          <span>Inspect Phase 2 Lab</span>
-          <span aria-hidden="true">&rarr;</span>
-        </a>
-      </div>
     </div>
   </section>
 </BaseLayout>

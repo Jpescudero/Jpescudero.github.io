@@ -581,6 +581,46 @@ html.dark .page-transition-curtain {
 }
 
 /* =========================================================================
+   Architectural Simulator Sliders (Sharp Square Thumb)
+   ========================================================================= */
+.sim-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 2px;
+  background: var(--border-strong);
+  outline: none;
+  cursor: pointer;
+}
+
+.sim-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  background: var(--accent-strong);
+  border: 1.5px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--accent-strong);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+.sim-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+  background: var(--palette-steel);
+}
+
+.sim-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: var(--accent-strong);
+  border: 1.5px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--accent-strong);
+  cursor: pointer;
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+/* =========================================================================
    Scientific Prose, KaTeX, Tables & Code Blocks (Theme-Synced)
    ========================================================================= */
 .prose {

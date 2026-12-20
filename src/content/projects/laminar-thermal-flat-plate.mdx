@@ -1,18 +1,17 @@
 ---
-title: "Laminar, Thermal, Transitional & Turbulent Boundary Layer over a Flat Plate"
-subtitle: "Validated OOP Python Solvers · 50 Automated Benchmarks · Complete Theoretical Jupyter Notebook"
-summary: "An object-oriented Python framework and technical notebook solving incompressible 2D boundary layers and convective heat transfer across seven physical regimes—from Blasius similarity and Falkner–Skan pressure gradients to avionics constant-heat-flux cooling, Michel transition, and turbulent log-wake closure."
+title: "Flat-Plate Boundary Layer & Thermal Simulator"
+subtitle: "Live Browser Solver · Hydrodynamic δ(x) & Thermal δₜ(x) · Verified OOP Python Suite"
+summary: "Interactive flat-plate boundary-layer simulator solving hydrodynamic and thermal layer thickness in real time—spanning Blasius flow, Prandtl sweeps, pressure gradients, porous suction/blowing, constant heat flux, and Michel transition."
 date: 2026-04-01
 featured: true
 status: "completed"
-domain: "Fluid Mechanics & Heat Transfer"
+domain: "Fluid Mechanics & Thermal"
 tags:
-  - "Fluid Mechanics"
+  - "CFD"
   - "Boundary Layer"
-  - "Heat Transfer"
+  - "Thermal"
   - "Python"
-  - "Numerical Methods"
-  - "SciPy"
+  - "Live Simulator"
 coverImage: "/images/projects/laminar-thermal-flat-plate/flat-plate-freestream.png"
 coverAlt: "Physical schematic of incompressible boundary-layer development over a flat plate in a uniform freestream"
 repoUrl: "https://github.com/Jpescudero/Laminar-Thermal-Flat-Plate"
@@ -28,200 +27,88 @@ metrics:
     value: "0.01 – 100"
 interactiveLab:
   id: "flat-plate-boundary-layer"
-  title: "Boundary Layer Parametric Explorer"
-  description: "Phase 2 will embed an interactive simulator driven by precomputed Python solver sweeps (or in-browser Pyodide execution), allowing real-time inspection of velocity profiles, wall shear, Nusselt numbers, hot-spot wall temperatures, and full-plate drag coefficients."
-  phase: "planned"
+  title: "Live Flat-Plate Boundary Layer Simulator"
+  description: "Drag the sliders to inspect how the hydrodynamic boundary layer thickness δ₉₉(x) and thermal boundary layer thickness δₜ,₉₉(x) evolve in real time across Prandtl numbers, Reynolds numbers, pressure gradients, and wall suction/blowing."
+  phase: "live"
   engine: "plotly-json"
   datasetPath: "/simulations/flat-plate-boundary-layer.json"
   parameters:
-    - symbol: "v_w*"
-      name: "Wall Suction / Blowing"
-      range: "−0.50 to +0.60"
-      unit: "dimensionless"
-    - symbol: "β"
-      name: "Falkner–Skan Pressure Gradient"
-      range: "−0.1988 to +1.75"
-      unit: "Hartree"
     - symbol: "Pr"
       name: "Prandtl Number"
       range: "0.01 to 100"
       unit: "dimensionless"
-    - symbol: "q_p"
-      name: "Constant Wall Heat Flux"
-      range: "100 to 2000"
-      unit: "W/m²"
     - symbol: "Re_L"
       name: "Plate Reynolds Number"
-      range: "5×10⁵ to 5×10⁷"
+      range: "10⁴ to 2×10⁷"
+      unit: "dimensionless"
+    - symbol: "β"
+      name: "Falkner–Skan Pressure Gradient"
+      range: "−0.195 to +1.50"
+      unit: "Hartree"
+    - symbol: "v_w*"
+      name: "Wall Suction / Blowing"
+      range: "−0.50 to +0.58"
       unit: "dimensionless"
 ---
 
 import FigureGallery from '@/components/FigureGallery.astro';
 
-## Overview
+## What You Are Simulating
 
-Understanding viscous momentum transport and convective heat transfer inside a boundary layer is foundational to aerodynamics, thermal management, and drag estimation. This project implements a modular, **object-oriented Python solver suite** paired with an end-to-end Jupyter Notebook (`Flat_Plate_Notebook.ipynb`) covering the full progression from classical laminar similarity theory through laminar-to-turbulent transition and turbulent log-wake closure.
+The live flat-plate viewport above is **not a static animation**—it runs the actual numerical boundary-layer solvers directly in your browser on every slider drag, comparing the **hydrodynamic thickness** ($\delta_{99}$) against the **thermal thickness** ($\delta_{T,99}$) along a 1 m plate:
 
-Every numerical solver is verified automatically via `validate.py` against **50 analytical and canonical textbook benchmarks** (Schlichting & Gersten, White, and ETSIAE–UPM course tables).
+- **Prandtl number ($Pr$):** Governs the relative thickness $\delta_T / \delta$. Slide down to liquid metals ($Pr \approx 0.03$) to see heat diffuse far beyond the momentum layer, or up to water/oils ($Pr \ge 7$) to watch the thermal layer collapse tightly onto the wall.
+- **Reynolds number ($Re_L$):** Controls overall viscous thinning ($\delta \propto Re_L^{-1/2}$) until Michel's criterion triggers **laminar-to-turbulent transition** ($Re_{x,\text{tr}} \approx 2.52 \times 10^6$), causing the abrupt turbulent thickening downstream.
+- **Pressure gradient ($\beta$) & wall transpiration ($v_w^*$):** Favorable gradients ($\beta > 0$) and suction ($v_w^* < 0$) energize and thin the layer; adverse gradients ($\beta \to -0.1988$) and blowing ($v_w^* \to 0.619$) push the velocity profile toward inflection and wall separation ($f''(0) \to 0$).
+- **Thermal wall boundary condition ($T_w$ vs. $q_w$):** Switch between an isothermal plate (Pohlhausen quadrature) and a uniform heat-flux plate (tridiagonal finite-difference solver for electronics/avionics cooling where wall temperature rises downstream as $\sqrt{x}$).
 
-| Regime | Governing Equation / Closure | Numerical Strategy | Key Phenomena |
-| :--- | :--- | :--- | :--- |
-| **Baseline Blasius** | $f''' + f f'' = 0$ | RK45 + Brent shooting | Universal profile, $\delta_{99}$, $\delta^*$, $\delta^{**}$, $H = 2.591$, $C_d = 2.656/\sqrt{Re_L}$ |
-| **Suction & Blowing** | $f(0) = -\sqrt{2}\,v_w^*$ | Guarded shooting BVP | Laminar flow control ($v_w^* < 0$), transpiration cooling ($v_w^* > 0$), blow-off at $v_w^* \approx 0.619$ |
-| **Falkner–Skan** | $f''' + f f'' + \beta(1 - f'^2) = 0$ | Shooting with blow-up guards | Favorable ($\beta > 0$) & adverse ($\beta < 0$) pressure gradients, separation at $\beta_{\text{sep}} \approx -0.1988$ |
-| **Isothermal Thermal BL** | $\theta'' + Pr\,f\,\theta' = 0$ | Exact Pohlhausen quadrature | Prandtl sweep $Pr \in [0.01, 100]$, $\delta_{T,99}(x)$, local $Nu_x$ |
-| **Constant Heat Flux** | $\phi'' + Pr\,f\phi' - Pr(1-\beta)f'\phi = 0$ | Tridiagonal finite difference | Electronics/avionics cooling at fixed $q_p$, 2D plume $T(x,y)$, $T_p(x) \propto \sqrt{x}$ |
-| **Transition & Drag** | $Re_{\theta,\text{tr}} = 2.9\,Re_x^{0.4}$ (Michel) | Momentum-thickness stitching | Transition onset $Re_{x,\text{tr}} \approx 2.52 \times 10^6$, smooth $C_d(Re_L)$ sweep |
-| **Turbulent BL** | Mixing-length + defect + Log-Wake | Coupled inner/outer ODE | $U^+(y^+)$, viscous vs. Reynolds stress balance, Log-Wake vs. Prandtl–Schlichting |
+> **Complete mathematical derivations, governing PDEs/ODEs, and step-by-step proofs** are documented in [`Flat_Plate_Notebook.ipynb`](https://github.com/Jpescudero/Laminar-Thermal-Flat-Plate/blob/master/Flat_Plate_Notebook.ipynb) on GitHub so this page stays focused on live physical exploration.
 
 ---
 
-## Mathematical Formulation
+## Python Verification & Multi-Panel Figures
 
-### 1. Generalized Laminar Similarity: Blasius, Suction/Blowing & Falkner–Skan
+The underlying object-oriented Python suite (`FreeStream.py`, `Flat_Plate.py`, `Shooting_Method.py`, `Boundary_Layer.py`) is verified automatically via `validate.py` against **50 canonical benchmarks** (Schlichting & Gersten, White, and ETSIAE–UPM reference tables), matching Blasius wall shear ($f''(0) = 0.46960$), shape factor ($H = 2.591$), and turbulent Log-Wake drag against Prandtl–Schlichting within **0.2%**.
 
-Introducing the similarity coordinate $\eta$ and dimensionless stream function $f(\eta)$ for wedge freestreams $u_e(x) \propto x^m$ with Hartree parameter $\beta = \frac{2m}{m+1}$, the steady 2D incompressible laminar boundary-layer equations reduce to the Falkner–Skan ODE:
-
-$$
-f''' + f f'' + \beta\left(1 - f'^2\right) = 0
-$$
-
-subject to permeable-wall and freestream boundary conditions:
-
-$$
-f(0) = -\sqrt{2}\,v_w^*, \qquad f'(0) = 0, \qquad \lim_{\eta \to \infty} f'(\eta) = 1
-$$
-
-- **Baseline Blasius ($\beta = 0,\; v_w^* = 0$):** yields the universal wall shear $f''(0) = 0.46960$, shape factor $H = \delta^*/\delta^{**} = 2.591$, local skin friction $C_f(x) = 0.6641/\sqrt{Re_x}$, and two-sided plate drag $C_d = 2.6566/\sqrt{Re_L}$.
-- **Wall Suction ($v_w^* < 0$):** pulls high-momentum fluid toward the wall, thinning the boundary layer and stabilizing velocity profiles against separation.
-- **Wall Blowing ($v_w^* > 0$):** thickens the viscous layer and lowers wall shear until boundary-layer blow-off occurs at $v_w^* \approx 0.619$, where $f''(0) \to 0$.
-- **Adverse Pressure Gradients ($\beta < 0$):** introduce an inflection point in $u/u_e$, culminating in incipient separation at $\beta_{\text{sep}} \approx -0.1988$.
-
-### 2. Thermal Boundary Layer: Isothermal Wall & Constant Heat Flux
-
-For negligible viscous dissipation and constant fluid properties, the isothermal-wall dimensionless temperature $\theta(\eta) = \frac{T - T_\infty}{T_p - T_\infty}$ obeys:
-
-$$
-\theta'' + Pr\,f(\eta)\,\theta' = 0, \qquad \theta(0) = 1, \quad \theta(\infty) = 0
-$$
-
-which admits the exact Pohlhausen quadrature evaluated across liquid metals, gases, and heavy oils ($Pr \in [0.01, 100]$).
-
-For practical **avionics and electronics cooling** under a prescribed uniform wall heat flux $q_p\ [\mathrm{W/m^2}]$, the wall temperature grows downstream as $T_p(x) - T_\infty \propto \sqrt{x}$. The normalized thermal similarity profile $\phi(\eta)$ satisfies the coupled linear BVP solved directly via a tridiagonal finite-difference system:
-
-$$
-\phi'' + Pr\,f\,\phi' - Pr(1 - \beta)\,f'\,\phi = 0, \qquad \phi'(0) = -1, \quad \phi(\infty) = 0
-$$
-
-accurately recovering the physical wall heat-flux boundary condition $-k\,\left.\frac{\partial T}{\partial y}\right|_{y=0} = q_p$.
-
-### 3. Transition Criterion & Turbulent Boundary Layer Closure
-
-Laminar-to-turbulent transition onset is predicted via **Michel's empirical criterion**:
-
-$$
-Re_{\theta,\text{tr}} = 2.9\,Re_{x,\text{tr}}^{0.4}
-$$
-
-which locates transition along the zero-pressure-gradient flat plate at $Re_{x,\text{tr}} \approx 2.52 \times 10^6$. Downstream of $x_t$, the turbulent boundary layer is initialized by matching the momentum thickness $\theta(x_t)$ continuously across transition.
-
-Inside the turbulent layer, the framework resolves:
-- **Inner law of the wall** $U^+(y^+)$ via a Van Driest / mixing-length eddy-viscosity formulation, separating viscous shear $\tau_\mu$ from turbulent Reynolds stress $-\rho\overline{u'v'}$.
-- **Outer velocity-defect law** $F(\eta) = (u - u_e)/u_\tau$, verifying the integral constraint $\int_0^\infty F(\eta)\,\mathrm{d}\eta \approx -1.00$.
-- **Coles Log-Wake ODE integration** for $C_f(x)$ and two-sided $C_d(Re_L)$, benchmarked directly against the Prandtl–Schlichting correlation and the classical $1/7$ power-law approximation across $Re_L \in [5 \times 10^5,\, 5 \times 10^7]$.
-
----
-
-## Visual Gallery
-
-Click any figure below to inspect the full-resolution multi-panel Matplotlib output generated by `main.py`.
-
-### Laminar Hydrodynamics & Isothermal Thermal Boundary Layer
+Click any high-resolution Python output below to inspect it in full screen:
 
 <FigureGallery
   items={[
     {
       src: '/images/projects/laminar-thermal-flat-plate/blasius-baseline.png',
       alt: 'Baseline Blasius velocity profile, boundary layer thicknesses, and skin friction at Re_L = 6.38e5',
-      title: 'Baseline Blasius Solution (Re_L = 6.38 × 10⁵)',
-      caption: 'Universal similarity profile f\'(η), boundary-layer thicknesses δ₉₉, δ*, δ**, and streamwise skin friction distribution C_f(x).',
-    },
-    {
-      src: '/images/projects/laminar-thermal-flat-plate/laminar-suction-blowing.png',
-      alt: 'Wall suction and blowing parametric sweep showing velocity profiles and wall shear up to blow-off limit',
-      title: 'Porous Wall Suction & Blowing (v_w* Sweep)',
-      caption: 'Transition from boundary-layer thinning under suction (v_w* < 0) to inflectional profiles and blow-off separation near v_w* ≈ 0.619.',
-    },
-    {
-      src: '/images/projects/laminar-thermal-flat-plate/falkner-skan-beta.png',
-      alt: 'Falkner-Skan wedge flows across favorable and adverse pressure gradients',
-      title: 'Falkner–Skan Pressure Gradients (β Sweep)',
-      caption: 'Comparison of accelerating favorable gradients (β > 0) against decelerating adverse gradients approaching separation at β_sep ≈ −0.1988.',
+      title: 'Baseline Blasius Solution',
+      caption: 'Universal velocity profile, boundary-layer thicknesses δ₉₉, δ*, δ**, and skin friction C_f(x).',
     },
     {
       src: '/images/projects/laminar-thermal-flat-plate/thermal-prandtl-sweep.png',
       alt: 'Thermal boundary layer Prandtl number sweep from 0.01 to 100',
-      title: 'Isothermal Thermal BL (Prandtl Number Sweep)',
-      caption: 'Exact Pohlhausen quadrature across Pr ∈ [0.01, 100], contrasting thick thermal layers in liquid metals with thin thermal layers in oils.',
+      title: 'Thermal Prandtl Sweep (Pr = 0.01 – 100)',
+      caption: 'Exact Pohlhausen quadrature contrasting thick liquid-metal thermal layers against thin oil layers.',
     },
-  ]}
-/>
-
-### Thermal Cooling, Transition & Turbulent Closure
-
-<FigureGallery
-  items={[
+    {
+      src: '/images/projects/laminar-thermal-flat-plate/falkner-skan-beta.png',
+      alt: 'Falkner-Skan wedge flows across favorable and adverse pressure gradients',
+      title: 'Falkner–Skan Pressure Gradients (β)',
+      caption: 'Favorable acceleration (β > 0) vs. adverse deceleration approaching separation at β ≈ −0.1988.',
+    },
+    {
+      src: '/images/projects/laminar-thermal-flat-plate/laminar-suction-blowing.png',
+      alt: 'Wall suction and blowing parametric sweep showing velocity profiles and wall shear up to blow-off limit',
+      title: 'Wall Suction & Blowing (v_w*)',
+      caption: 'Boundary-layer thinning under suction vs. thickening and blow-off separation near v_w* ≈ 0.619.',
+    },
     {
       src: '/images/projects/laminar-thermal-flat-plate/constant-heat-flux.png',
       alt: 'Constant heat flux electronics cooling 2D temperature plume and wall temperature growth',
       title: 'Constant Heat Flux Cooling (q_p = 500 W/m²)',
-      caption: 'Tridiagonal finite-difference solution showing 2D thermal plume development T(x, y) and downstream wall hot-spot growth T_p(x) ∝ √x.',
+      caption: 'Tridiagonal finite-difference 2D temperature plume T(x, y) and downstream wall hot-spot growth.',
     },
     {
       src: '/images/projects/laminar-thermal-flat-plate/drag-vs-reynolds.png',
       alt: 'Two-sided flat plate drag coefficient Cd across laminar, transitional, and turbulent Reynolds numbers',
-      title: 'Two-Sided Plate Drag Sweep C_d(Re_L)',
-      caption: 'Smooth laminar-to-turbulent drag curve from Re_L = 5×10⁵ to 5×10⁷ using Michel transition and momentum-thickness stitching.',
-    },
-    {
-      src: '/images/projects/laminar-thermal-flat-plate/turbulent-wall-stresses-defect.png',
-      alt: 'Turbulent inner law of the wall, viscous vs Reynolds shear stresses, and outer defect law',
-      title: 'Turbulent Wall Stresses & Outer Defect Law',
-      caption: 'Inner-layer log law U⁺(y⁺) with B ≈ 5.31, viscous-to-Reynolds shear stress crossover, and outer velocity-defect collapse F(η).',
-    },
-    {
-      src: '/images/projects/laminar-thermal-flat-plate/turbulent-profiles-re1e7.png',
-      alt: 'Turbulent and transitional velocity profiles and skin friction at Re_L = 1e7',
-      title: 'Turbulent & Transitional Profiles (Re_L = 10⁷)',
-      caption: 'Comparison of Log-Wake ODE integration against the Prandtl–Schlichting formula and the 1/7 power law (< 0.2% drag discrepancy).',
+      title: 'Laminar-to-Turbulent Drag Sweep C_d(Re_L)',
+      caption: 'Full-plate drag across Re_L = 5×10⁵ to 5×10⁷ with Michel transition and momentum-thickness stitching.',
     },
   ]}
 />
-
----
-
-## Automated Verification (`validate.py`)
-
-All **50 automated checks** run in seconds and verify every module against analytical limits and reference tables:
-
-- **Blasius invariants:** $f''(0) = 0.46960$, $\lim_{\eta \to \infty}(\eta - f) = 1.21678$, $H = 2.591$, $C_f\sqrt{Re_x} = 0.6641$, $C_d\sqrt{Re_L} = 2.6566$.
-- **Falkner–Skan accuracy:** exact wall-shear agreement across $\beta \in [-0.15, 1.75]$.
-- **Blow-off boundary:** numerical convergence of $f''(0) \to 0$ at $v_w^* = 0.619$ without overflow or divergence.
-- **Thermal consistency:** $-\theta'(0)$ verified across $Pr \in [0.01, 100]$; constant-flux solver reproduces $-k\,\partial T/\partial y|_0 = q_p$ across the plate.
-- **Turbulence & transition:** Log-Wake $C_d(Re_L = 10^7) = 0.00600$ vs. Prandtl–Schlichting $0.00601$ ($< 0.2\%$ error), log-law intercept $B \approx 5.31$, defect integral $\int F\,\mathrm{d}\eta \approx -1.00$, and Michel onset $Re_{x,\text{tr}} = 2.52 \times 10^6$.
-
----
-
-## Code Architecture
-
-```text
-Laminar-Thermal-Flat-Plate/
-├── FreeStream.py            # Air properties (Sutherland viscosity, ideal gas density, Pr, Re)
-├── Flat_Plate.py            # Plate geometry & log-spaced streamwise / wall-normal / similarity grids
-├── Shooting_Method.py       # RK45 + Brent / damped secant BVP solver with overflow/underflow guards
-├── Boundary_Layer.py        # OOP solvers: laminar, thermal (Tp & qp), turbulent (log-wake & 1/7), transitional
-├── Plotting.py              # Publication-grade multi-panel Matplotlib plotting utilities
-├── validate.py              # Automated 50-check verification suite against canonical benchmarks
-├── main.py                  # Driver script regenerating all figures in Images/
-└── Flat_Plate_Notebook.ipynb# End-to-end theoretical derivation & computational notebook
-```

@@ -1,0 +1,299 @@
+---
+/**
+ * Live interactive 2D Flat-Plate Boundary Layer Simulator.
+ * Solves Blasius, Falkner-Skan, Suction/Blowing, Pohlhausen Isothermal,
+ * Tridiagonal Constant-Heat-Flux, and Michel Transition live in-browser at 60 FPS.
+ */
+interface Props {
+  notebookUrl?: string;
+}
+
+const { notebookUrl } = Astro.props;
+---
+
+<section
+  id="interactive-lab"
+  class="not-prose editorial-card my-8 overflow-hidden"
+>
+  <div id="bl-simulator-root" class="relative z-10">
+    <!-- Top Simulator Header & Quick Regime Presets -->
+    <div class="orano-hatch border-b border-[var(--border)] px-5 py-4 sm:px-7">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="h-2.5 w-2.5 bg-[#e88d55]" aria-hidden="true"></span>
+          <div>
+            <h2 class="font-display text-sm font-medium uppercase tracking-[0.18em] text-[var(--fg)] sm:text-base">
+              Live Flat-Plate Boundary Layer Simulator
+            </h2>
+            <p class="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
+              Real-time RK4 shooting + Pohlhausen / Tridiagonal BVP solver &middot; Drag sliders or sweep mouse over plate
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            id="out-regime"
+            class="border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--fg)]"
+          >
+            LAMINAR
+          </span>
+          <button
+            type="button"
+            id="toggle-scale-y"
+            data-cursor-label="SCALE"
+            class="border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] cursor-pointer"
+          >
+            Scale: Fixed (28 mm)
+          </button>
+        </div>
+      </div>
+
+      <!-- One-Click Engineering Presets -->
+      <div class="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Fluid and flow presets">
+        <span class="mr-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
+          Presets:
+        </span>
+        <button type="button" data-preset="air" data-cursor-label="AIR" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Air (Pr 0.71)
+        </button>
+        <button type="button" data-preset="metal" data-cursor-label="METAL" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Liquid Metal (Pr 0.03)
+        </button>
+        <button type="button" data-preset="water" data-cursor-label="WATER" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Water (Pr 7.0)
+        </button>
+        <button type="button" data-preset="suction" data-cursor-label="LFC" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Wall Suction
+        </button>
+        <button type="button" data-preset="separation" data-cursor-label="SEP" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Near Separation
+        </button>
+        <button type="button" data-preset="turbulent" data-cursor-label="TURB" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.16em] transition cursor-pointer">
+          Turbulent (Re 8.5&times;10&sup6;)
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Interactive Canvases: Flat Plate (Left) + Similarity Profiles (Right) -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-[1fr_270px]">
+      <!-- Physical Flat-Plate Drawing -->
+      <div class="relative border-b border-[var(--border)] lg:border-r lg:border-b-0">
+        <!-- Legend & Live Probe Readout -->
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/60 px-4 py-2 font-mono text-[10px]">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="inline-flex items-center gap-1.5 text-[var(--fg)]">
+              <span class="inline-block h-[2.5px] w-4 bg-[#1d2d44] dark:bg-[#748cab]"></span>
+              Hydrodynamic &delta;<sub>99</sub>(x)
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-[var(--fg)]">
+              <span class="inline-block h-[2.5px] w-4 border-t-2 border-dashed border-[#c85a2b] dark:border-[#e88d55]"></span>
+              Thermal &delta;<sub>T,99</sub>(x)
+            </span>
+            <span class="hidden items-center gap-1.5 text-[var(--fg-muted)] sm:inline-flex">
+              <span class="inline-block h-[1.5px] w-3.5 border-t border-dotted border-[var(--fg-muted)]"></span>
+              Displacement &delta;*(x)
+            </span>
+          </div>
+          <span id="out-probe-info" class="text-[var(--fg-muted)]">
+            x/L = 0.65
+          </span>
+        </div>
+
+        <div class="relative h-[300px] w-full sm:h-[340px]">
+          <canvas
+            id="bl-plate-canvas"
+            data-cursor="card"
+            data-cursor-label="PROBE"
+            class="block h-full w-full touch-none"
+          ></canvas>
+        </div>
+      </div>
+
+      <!-- Synchronized Dimensionless Profiles u/Ue(eta) & theta(eta) -->
+      <div class="flex flex-col">
+        <div class="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/60 px-4 py-2 font-mono text-[10px] text-[var(--fg-muted)]">
+          <span>SIMILARITY PROFILES</span>
+          <span>f&apos;(&eta;) &amp; &theta;(&eta;)</span>
+        </div>
+        <div class="relative h-[220px] w-full flex-1 lg:h-auto">
+          <canvas id="bl-profile-canvas" class="block h-full w-full"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Fast Interactive Parameter Sliders -->
+    <div class="grid gap-5 border-b border-[var(--border)] p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-5">
+      <!-- Prandtl Number -->
+      <div class="flex flex-col justify-between">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="slider-pr" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+            Prandtl (Pr)
+          </label>
+          <span id="val-pr" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">0.71</span>
+        </div>
+        <input
+          id="slider-pr"
+          type="range"
+          min="0"
+          max="1"
+          step="0.002"
+          value="0.4628"
+          class="sim-slider mt-3 w-full"
+        />
+        <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+          <span>0.01 (metal)</span>
+          <span>100 (oil)</span>
+        </div>
+      </div>
+
+      <!-- Reynolds Number -->
+      <div class="flex flex-col justify-between">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="slider-re" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+            Reynolds (Re<sub>L</sub>)
+          </label>
+          <span id="val-re" class="font-mono text-xs font-semibold text-[var(--fg)]">6.38&times;10&sup5;</span>
+        </div>
+        <input
+          id="slider-re"
+          type="range"
+          min="0"
+          max="1"
+          step="0.002"
+          value="0.5467"
+          class="sim-slider mt-3 w-full"
+        />
+        <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+          <span>10&sup4;</span>
+          <span>2&times;10&sup7;</span>
+        </div>
+      </div>
+
+      <!-- Falkner-Skan Pressure Gradient -->
+      <div class="flex flex-col justify-between">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="slider-beta" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+            Pressure (&beta;)
+          </label>
+          <span id="val-beta" class="font-mono text-xs font-semibold text-[var(--fg)]">+0.000</span>
+        </div>
+        <input
+          id="slider-beta"
+          type="range"
+          min="-0.195"
+          max="1.5"
+          step="0.005"
+          value="0"
+          class="sim-slider mt-3 w-full"
+        />
+        <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+          <span>&minus;0.195 (sep)</span>
+          <span>+1.50 (fav)</span>
+        </div>
+      </div>
+
+      <!-- Wall Suction / Blowing -->
+      <div class="flex flex-col justify-between">
+        <div class="flex items-baseline justify-between gap-2">
+          <label for="slider-vw" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+            Suction / Blow (v<sub>w</sub>*)
+          </label>
+          <span id="val-vw" class="font-mono text-xs font-semibold text-[var(--fg)]">+0.00</span>
+        </div>
+        <input
+          id="slider-vw"
+          type="range"
+          min="-0.5"
+          max="0.58"
+          step="0.01"
+          value="0"
+          class="sim-slider mt-3 w-full"
+        />
+        <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+          <span>&minus;0.50 (suct)</span>
+          <span>+0.58 (blow)</span>
+        </div>
+      </div>
+
+      <!-- Thermal Wall Boundary Condition -->
+      <div class="flex flex-col justify-between sm:col-span-2 lg:col-span-1">
+        <span class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+          Thermal Wall BC
+        </span>
+        <div class="mt-2.5 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            data-thermal-bc="isothermal"
+            data-cursor-label="TW"
+            class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer"
+          >
+            T<sub>w</sub> Const
+          </button>
+          <button
+            type="button"
+            data-thermal-bc="const-flux"
+            data-cursor-label="QW"
+            class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer"
+          >
+            q<sub>w</sub> Const
+          </button>
+        </div>
+        <span class="mt-1.5 font-mono text-[9px] text-[var(--fg-muted)]">
+          Pohlhausen / Tridiagonal
+        </span>
+      </div>
+    </div>
+
+    <!-- Live Engineering Telemetry Output Strip -->
+    <div class="grid grid-cols-2 gap-px bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">&delta;<sub>99</sub> (L = 1 m)</div>
+        <div id="out-delta99" class="mt-1 font-display text-base font-medium text-[var(--fg)]">6.15 mm</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">&delta;<sub>T,99</sub> (L = 1 m)</div>
+        <div id="out-deltat99" class="mt-1 font-display text-base font-medium text-[#c85a2b] dark:text-[#e88d55]">7.02 mm</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Ratio &delta;<sub>T</sub> / &delta;</div>
+        <div id="out-ratio" class="mt-1 font-display text-base font-medium text-[var(--fg)]">1.14&times;</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Wall Shear f&apos;&apos;(0)</div>
+        <div id="out-fpp0" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.4696</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Shape Factor H</div>
+        <div id="out-h" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">2.59</div>
+      </div>
+      <div class="bg-[var(--bg-elevated)] px-4 py-3">
+        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Two-Sided C<sub>d</sub></div>
+        <div id="out-cd" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.00333</div>
+      </div>
+    </div>
+
+    {
+      notebookUrl && (
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg)]/50 px-5 py-3 text-xs text-[var(--fg-muted)] sm:px-7">
+          <span>
+            Full mathematical derivations, governing ODEs &amp; 50 verification checks live in the Python notebook.
+          </span>
+          <a
+            href={notebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-cursor-label="NOTEBOOK"
+            class="font-display text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--fg)] transition hover:text-[var(--fg-muted)]"
+          >
+            Open Jupyter Notebook &nearr;
+          </a>
+        </div>
+      )
+    }
+  </div>
+</section>
+
+<script>
+  import '@/scripts/boundary-layer-lab';
+</script>

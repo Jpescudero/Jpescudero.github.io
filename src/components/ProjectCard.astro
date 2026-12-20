@@ -108,10 +108,10 @@ const indexStr = String(index + 1).padStart(2, '0');
       <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
         <a
           href={`/projects/${slug}`}
-          data-cursor-label="READ"
+          data-cursor-label="SIMULATE"
           class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
         >
-          <span>Read Case Study</span>
+          <span>{data.interactiveLab?.phase === 'live' ? 'Launch Live Simulator' : 'Inspect Project'}</span>
           <svg
             class="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1"
             viewBox="0 0 24 24"
@@ -127,10 +127,23 @@ const indexStr = String(index + 1).padStart(2, '0');
         <div class="flex items-center gap-4 font-mono text-[11px] text-[var(--fg-muted)]">
           {
             data.interactiveLab && (
-              <span class="inline-flex items-center gap-1.5 uppercase tracking-[0.12em]">
-                <span class="h-1.5 w-1.5 bg-[var(--accent-strong)]"></span>
-                {data.interactiveLab.phase === 'live' ? 'Live Lab' : 'Lab Ready'}
+              <span class="inline-flex items-center gap-1.5 uppercase tracking-[0.12em] text-[#c85a2b] dark:text-[#e88d55]">
+                <span class="h-1.5 w-1.5 bg-[#c85a2b] dark:bg-[#e88d55]"></span>
+                {data.interactiveLab.phase === 'live' ? 'Live Simulator' : 'Lab Ready'}
               </span>
+            )
+          }
+          {
+            data.notebookUrl && (
+              <a
+                href={data.notebookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-cursor-label="NOTEBOOK"
+                class="uppercase tracking-[0.12em] transition-colors hover:text-[var(--fg)]"
+              >
+                Notebook &nearr;
+              </a>
             )
           }
           {
