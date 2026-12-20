@@ -1,5 +1,6 @@
 ---
 import type { CollectionEntry } from 'astro:content';
+import StatusBadge from '@/components/StatusBadge.astro';
 
 interface Props {
   project: CollectionEntry<'projects'>;
@@ -10,6 +11,8 @@ const { project, index = 0 } = Astro.props;
 const { data } = project;
 const slug = project.id.replace(/\.(md|mdx)$/, '');
 const indexStr = String(index + 1).padStart(2, '0');
+const hasLiveFlowPreview = data.interactiveLab?.id === 'flat-plate-boundary-layer';
+const isComingSoon = data.status === 'coming-soon';
 ---
 
 <article
@@ -19,81 +22,74 @@ const indexStr = String(index + 1).padStart(2, '0');
   class="editorial-card corner-brackets group flex flex-col overflow-hidden"
 >
   <div class="grid lg:grid-cols-[1.08fr_1fr]">
-    <!-- Cover Figure -->
+    <!-- Live Fluid-Flow Preview (or Static Cover for Non-Flow Projects) -->
     <a
-      href={`/projects/${slug}`}
+      href={isComingSoon ? undefined : `/projects/${slug}`}
       data-cursor="card"
-      data-cursor-label="INSPECT"
-      class="relative flex items-center justify-center overflow-hidden border-b border-[var(--border)] bg-[var(--bg-subtle)] p-4 sm:p-5 lg:border-r lg:border-b-0"
+      data-cursor-label={hasLiveFlowPreview ? 'SIMULATE' : 'INSPECT'}
+      class:list={[
+        'relative flex items-center justify-center overflow-hidden border-b border-[var(--border)] bg-[var(--bg)] lg:border-r lg:border-b-0',
+        isComingSoon ? 'pointer-events-none' : '',
+      ]}
     >
-      <div class="aspect-[16/10] w-full overflow-hidden border border-[var(--border)] bg-white">
-        <img
-          src={data.coverImage}
-          alt={data.coverAlt}
-          loading="lazy"
-          class="h-full w-full object-contain bg-white p-3 transition-transform duration-500 ease-out group-hover:scale-[1.03] dark:brightness-[0.95]"
-        />
-      </div>
+      {
+        hasLiveFlowPreview ? (
+          <div class="relative aspect-[16/10] w-full lg:h-full lg:min-h-[290px]">
+            <canvas
+              data-flow-preview="flat-plate"
+              aria-label="Live animated flat-plate hydrodynamic and thermal boundary layer flow"
+              class="block h-full w-full"
+            ></canvas>
+          </div>
+        ) : (
+          <div class="aspect-[16/10] w-full overflow-hidden bg-[var(--bg-subtle)] p-4 sm:p-5 lg:h-full">
+            <img
+              src={data.coverImage}
+              alt={data.coverAlt}
+              loading="lazy"
+              class="h-full w-full border border-[var(--border)] bg-white object-contain p-3 transition-transform duration-500 ease-out group-hover:scale-[1.03] dark:brightness-[0.95]"
+            />
+          </div>
+        )
+      }
 
-      <!-- Technical Corner HUD Overlays -->
-      <div class="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-2">
-        <span class="border border-[var(--palette-ink)]/20 bg-[var(--palette-cream)]/95 px-2.5 py-0.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--palette-ink)] backdrop-blur-xs">
+      <!-- Top-Left Domain & Glowing Status LED -->
+      <div class="pointer-events-none absolute top-3.5 left-3.5 flex flex-wrap items-center gap-2">
+        <StatusBadge status={data.status} />
+        <span class="border border-[var(--border)] bg-[var(--bg)]/85 px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--fg-muted)] backdrop-blur-xs">
           {data.domain}
         </span>
-        <span class="border border-[var(--palette-steel)]/40 bg-[var(--palette-navy)]/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.15em] text-[var(--palette-cream)] backdrop-blur-xs">
-          {data.status}
-        </span>
       </div>
 
-      <span class="absolute right-3.5 bottom-3.5 border border-[var(--palette-ink)]/15 bg-[var(--palette-cream)]/90 px-2 py-0.5 font-mono text-[10px] tracking-[0.15em] text-[var(--palette-ink)]">
+      <span class="pointer-events-none absolute right-3.5 bottom-3.5 border border-[var(--border)] bg-[var(--bg)]/85 px-2 py-0.5 font-mono text-[10px] tracking-[0.15em] text-[var(--fg-muted)] backdrop-blur-xs">
         CASE // {indexStr}
       </span>
     </a>
 
-    <!-- Card Body -->
+    <!-- Card Body (Clean, No KPI Clutter) -->
     <div class="relative z-10 flex flex-1 flex-col justify-between p-6 sm:p-8">
       <div>
         <div class="flex items-start justify-between gap-4">
           <h3 class="font-display text-xl font-normal uppercase tracking-[0.08em] text-[var(--fg)] transition-colors group-hover:text-[var(--fg-muted)] sm:text-2xl">
-            <a href={`/projects/${slug}`} data-cursor-label="OPEN" class="focus:outline-none">
-              {data.title}
-            </a>
+            {
+              isComingSoon ? (
+                <span>{data.title}</span>
+              ) : (
+                <a href={`/projects/${slug}`} data-cursor-label="OPEN" class="focus:outline-none">
+                  {data.title}
+                </a>
+              )
+            }
           </h3>
           <span class="orano-index-box shrink-0">{indexStr}</span>
         </div>
-
-        {
-          data.subtitle && (
-            <p class="mt-2 font-mono text-xs tracking-[0.06em] text-[var(--fg-muted)]">
-              {data.subtitle}
-            </p>
-          )
-        }
 
         <p class="mt-4 text-sm leading-relaxed text-[var(--fg-secondary)]">
           {data.summary}
         </p>
 
-        <!-- Key Metrics (Orano Hatched Technical Strip) -->
-        {
-          data.metrics.length > 0 && (
-            <dl class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              {data.metrics.slice(0, 3).map((metric) => (
-                <div class="orano-hatch border border-[var(--border)] bg-[var(--bg)]/60 px-3 py-2.5">
-                  <dt class="font-sans text-[10px] leading-snug uppercase tracking-[0.11em] text-[var(--fg-muted)] [text-wrap:balance]">
-                    {metric.label}
-                  </dt>
-                  <dd class="mt-1 font-display text-sm font-medium tracking-[0.06em] text-[var(--fg)]">
-                    {metric.value}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )
-        }
-
         <!-- Tags -->
-        <div class="mt-5 flex flex-wrap gap-1.5">
+        <div class="mt-6 flex flex-wrap gap-1.5">
           {
             data.tags.map((tag) => (
               <span class="border border-[var(--border)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--fg-secondary)]">
@@ -105,34 +101,34 @@ const indexStr = String(index + 1).padStart(2, '0');
       </div>
 
       <!-- Footer Actions -->
-      <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-        <a
-          href={`/projects/${slug}`}
-          data-cursor-label="SIMULATE"
-          class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
-        >
-          <span>{data.interactiveLab?.phase === 'live' ? 'Launch Live Simulator' : 'Inspect Project'}</span>
-          <svg
-            class="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
-          </svg>
-        </a>
+      <div class="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+        {
+          isComingSoon ? (
+            <span class="font-display text-xs uppercase tracking-[0.2em] text-[var(--fg-muted)]">
+              Concept &middot; Coming Soon
+            </span>
+          ) : (
+            <a
+              href={`/projects/${slug}`}
+              data-cursor-label="SIMULATE"
+              class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
+            >
+              <span>{data.interactiveLab?.phase === 'live' ? 'Launch Live Simulator' : 'Inspect Project'}</span>
+              <svg
+                class="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
+              </svg>
+            </a>
+          )
+        }
 
         <div class="flex items-center gap-4 font-mono text-[11px] text-[var(--fg-muted)]">
-          {
-            data.interactiveLab && (
-              <span class="inline-flex items-center gap-1.5 uppercase tracking-[0.12em] text-[#c85a2b] dark:text-[#e88d55]">
-                <span class="h-1.5 w-1.5 bg-[#c85a2b] dark:bg-[#e88d55]"></span>
-                {data.interactiveLab.phase === 'live' ? 'Live Simulator' : 'Lab Ready'}
-              </span>
-            )
-          }
           {
             data.notebookUrl && (
               <a
@@ -164,3 +160,7 @@ const indexStr = String(index + 1).padStart(2, '0');
     </div>
   </div>
 </article>
+
+<script>
+  import '@/scripts/project-card-flow';
+</script>

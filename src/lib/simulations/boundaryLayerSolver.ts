@@ -339,7 +339,7 @@ function findThresholdEta(eta: Float64Array, values: Float64Array, target: numbe
 
 export function solveBoundaryLayer(input: SolverInput): BoundaryLayerSolution {
   const pr = Math.max(0.01, Math.min(100, input.prandtl));
-  const reL = Math.max(1e4, Math.min(2e7, input.reynoldsL));
+  const reL = Math.max(1e4, Math.min(1.5e8, input.reynoldsL));
   const beta = Math.max(-0.195, Math.min(1.5, input.beta));
   const vwStar = Math.max(-0.5, Math.min(0.58, input.vwStar));
   const L = input.plateLengthM ?? 1.0;

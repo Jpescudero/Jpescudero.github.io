@@ -10,7 +10,7 @@ const projects = defineCollection({
     summary: z.string(),
     date: z.coerce.date(),
     featured: z.boolean().default(false),
-    status: z.enum(['completed', 'active', 'in-progress']).default('completed'),
+    status: z.enum(['finished', 'completed', 'in-progress', 'coming-soon']).default('finished'),
     domain: z.string().default('Fluid Mechanics & Scientific Computing'),
     tags: z.array(z.string()).default([]),
     coverImage: z.string(),

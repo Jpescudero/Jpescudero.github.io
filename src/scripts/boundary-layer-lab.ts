@@ -1,23 +1,33 @@
+import gsap from 'gsap';
 import {
   solveBoundaryLayer,
   type BoundaryLayerSolution,
   type SolverInput,
   type ThermalBC,
 } from '@/lib/simulations/boundaryLayerSolver';
+import {
+  computeISAFlightState,
+  type FlightAtmosphereState,
+  type FlightConditionInput,
+} from '@/lib/simulations/isaAtmosphere';
+
+type SimMode = 'dimensionless' | 'flight';
 
 interface LabState extends SolverInput {
+  mode: SimMode;
+  flight: FlightConditionInput;
   probeXFrac: number;
   autoScaleY: boolean;
 }
 
 interface FlowParticle {
-  x: number; // 0..1 normalized plate domain (-0.12 to 1.04)
-  yNorm: number; // 0..1 normalized height in canvas plot area
+  x: number;
+  yNorm: number;
   len: number;
   alpha: number;
 }
 
-const PRESETS: Record<string, Partial<LabState>> = {
+const DIM_PRESETS: Record<string, Partial<SolverInput>> = {
   air: { prandtl: 0.71, reynoldsL: 6.38e5, beta: 0, vwStar: 0, thermalBC: 'isothermal' },
   metal: { prandtl: 0.03, reynoldsL: 6.38e5, beta: 0, vwStar: 0, thermalBC: 'isothermal' },
   water: { prandtl: 7.0, reynoldsL: 6.38e5, beta: 0, vwStar: 0, thermalBC: 'isothermal' },
@@ -26,13 +36,45 @@ const PRESETS: Record<string, Partial<LabState>> = {
   turbulent: { prandtl: 0.71, reynoldsL: 8.5e6, beta: 0, vwStar: 0, thermalBC: 'isothermal' },
 };
 
+const FLIGHT_PRESETS: Record<string, FlightConditionInput> = {
+  cruise: { altitudeM: 10700, airspeedMs: 230, isaDevC: 0, chordLengthM: 2.8 },
+  climb: { altitudeM: 5500, airspeedMs: 150, isaDevC: 0, chordLengthM: 2.5 },
+  approach: { altitudeM: 0, airspeedMs: 75, isaDevC: 0, chordLengthM: 2.5 },
+  hotday: { altitudeM: 0, airspeedMs: 80, isaDevC: 20, chordLengthM: 2.0 },
+  uav: { altitudeM: 1000, airspeedMs: 25, isaDevC: 0, chordLengthM: 0.4 },
+};
+
 let labCleanup: (() => void) | null = null;
 
 function formatSci(val: number): string {
+  if (val >= 1e7) return `${(val / 1e7).toFixed(2)}×10⁷`;
   if (val >= 1e6) return `${(val / 1e6).toFixed(2)}×10⁶`;
   if (val >= 1e5) return `${(val / 1e5).toFixed(2)}×10⁵`;
   if (val >= 1e4) return `${(val / 1e4).toFixed(2)}×10⁴`;
   return val.toFixed(0);
+}
+
+function formatNuSci(val: number): string {
+  const exp = Math.floor(Math.log10(Math.max(val, 1e-12)));
+  const mant = val / Math.pow(10, exp);
+  const supMap: Record<string, string> = {
+    '-': '⁻',
+    '0': '⁰',
+    '1': '¹',
+    '2': '²',
+    '3': '³',
+    '4': '⁴',
+    '5': '⁵',
+    '6': '⁶',
+    '7': '⁷',
+    '8': '⁸',
+    '9': '⁹',
+  };
+  const expStr = String(exp)
+    .split('')
+    .map((c) => supMap[c] ?? c)
+    .join('');
+  return `${mant.toFixed(2)}×10${expStr}`;
 }
 
 function formatPr(val: number): string {
@@ -68,7 +110,6 @@ function getThemePalette() {
   return isDark
     ? {
         bg: '#0d1321',
-        surface: '#141f33',
         grid: 'rgba(116, 140, 171, 0.14)',
         axis: 'rgba(116, 140, 171, 0.42)',
         text: '#f0ebd8',
@@ -88,7 +129,6 @@ function getThemePalette() {
       }
     : {
         bg: '#f7f3e6',
-        surface: '#f0ebd8',
         grid: 'rgba(29, 45, 68, 0.10)',
         axis: 'rgba(29, 45, 68, 0.36)',
         text: '#0d1321',
@@ -125,22 +165,51 @@ export function mountBoundaryLayerLab() {
   const profileCtx = profileCanvas.getContext('2d');
   if (!plateCtx || !profileCtx) return;
 
-  // Controls
+  // Mode Switch Elements
+  const modeButtons = root.querySelectorAll<HTMLButtonElement>('[data-sim-mode]');
+  const modeIndicator = document.getElementById('sim-mode-indicator');
+  const scanline = document.getElementById('sim-mode-scanline');
+  const deckDim = document.getElementById('deck-dimensionless')!;
+  const deckFlight = document.getElementById('deck-flight')!;
+  const presetsDim = document.getElementById('presets-dim')!;
+  const presetsFlight = document.getElementById('presets-flight')!;
+
+  // Dimensionless Controls
   const prSlider = document.getElementById('slider-pr') as HTMLInputElement;
   const reSlider = document.getElementById('slider-re') as HTMLInputElement;
   const betaSlider = document.getElementById('slider-beta') as HTMLInputElement;
   const vwSlider = document.getElementById('slider-vw') as HTMLInputElement;
-  const bcButtons = root.querySelectorAll<HTMLButtonElement>('[data-thermal-bc]');
-  const presetButtons = root.querySelectorAll<HTMLButtonElement>('[data-preset]');
-  const scaleToggleBtn = document.getElementById('toggle-scale-y') as HTMLButtonElement | null;
-
-  // Value readouts
   const valPr = document.getElementById('val-pr')!;
   const valRe = document.getElementById('val-re')!;
   const valBeta = document.getElementById('val-beta')!;
   const valVw = document.getElementById('val-vw')!;
 
-  // Telemetry readouts
+  // Real Flight (ISA) Controls
+  const altSlider = document.getElementById('slider-alt') as HTMLInputElement;
+  const tasSlider = document.getElementById('slider-tas') as HTMLInputElement;
+  const isaDevSlider = document.getElementById('slider-isadev') as HTMLInputElement;
+  const chordSlider = document.getElementById('slider-chord') as HTMLInputElement;
+  const valAlt = document.getElementById('val-alt')!;
+  const valTas = document.getElementById('val-tas')!;
+  const valIsaDev = document.getElementById('val-isadev')!;
+  const valChord = document.getElementById('val-chord')!;
+
+  // Live ISA Readouts
+  const isaOat = document.getElementById('isa-oat')!;
+  const isaPressure = document.getElementById('isa-pressure')!;
+  const isaRho = document.getElementById('isa-rho')!;
+  const isaMach = document.getElementById('isa-mach')!;
+  const isaNu = document.getElementById('isa-nu')!;
+  const isaRe = document.getElementById('isa-re')!;
+
+  // Shared Buttons & Telemetry Outputs
+  const bcButtons = root.querySelectorAll<HTMLButtonElement>('[data-thermal-bc]');
+  const dimPresetButtons = root.querySelectorAll<HTMLButtonElement>('[data-preset]');
+  const flightPresetButtons = root.querySelectorAll<HTMLButtonElement>('[data-flight-preset]');
+  const scaleToggleBtn = document.getElementById('toggle-scale-y') as HTMLButtonElement | null;
+
+  const lblDelta99 = document.getElementById('lbl-delta99')!;
+  const lblDeltaT99 = document.getElementById('lbl-deltat99')!;
   const outDelta99 = document.getElementById('out-delta99')!;
   const outDeltaT99 = document.getElementById('out-deltat99')!;
   const outRatio = document.getElementById('out-ratio')!;
@@ -151,31 +220,33 @@ export function mountBoundaryLayerLab() {
   const outProbeInfo = document.getElementById('out-probe-info')!;
 
   const state: LabState = {
+    mode: 'dimensionless',
     prandtl: 0.71,
     reynoldsL: 6.38e5,
     beta: 0.0,
     vwStar: 0.0,
     thermalBC: 'isothermal',
     plateLengthM: 1.0,
+    flight: { ...FLIGHT_PRESETS.cruise },
     probeXFrac: 0.65,
     autoScaleY: false,
   };
 
   // Logarithmic slider mappings
-  const prFromSlider = (t: number) => Math.pow(10, -2 + 4 * t); // 0.01 .. 100
+  const prFromSlider = (t: number) => Math.pow(10, -2 + 4 * t);
   const sliderFromPr = (pr: number) => (Math.log10(Math.max(0.01, Math.min(100, pr))) + 2) / 4;
-
-  const reFromSlider = (t: number) => Math.pow(10, 4 + 3.30103 * t); // 1e4 .. 2e7
+  const reFromSlider = (t: number) => Math.pow(10, 4 + 3.30103 * t);
   const sliderFromRe = (re: number) => (Math.log10(Math.max(1e4, Math.min(2e7, re))) - 4) / 3.30103;
 
+  let flightState: FlightAtmosphereState = computeISAFlightState(state.flight);
   let solution: BoundaryLayerSolution = solveBoundaryLayer(state);
-  let activePreset = 'air';
+  let activeDimPreset = 'air';
+  let activeFlightPreset = 'cruise';
   let isDraggingProbe = false;
   let rafId: number | null = null;
   let isVisible = true;
-  let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Flow tracer particles
   const particles: FlowParticle[] = Array.from({ length: 95 }, (_, i) => ({
     x: -0.1 + ((i * 0.6180339) % 1.15),
     yNorm: 0.03 + ((i * 0.3719) % 0.92),
@@ -183,7 +254,134 @@ export function mountBoundaryLayerLab() {
     alpha: 0.35 + (i % 4) * 0.14,
   }));
 
+  function getActiveSolverInput(): SolverInput {
+    if (state.mode === 'flight') {
+      flightState = computeISAFlightState(state.flight);
+      return {
+        prandtl: flightState.prandtlAir,
+        reynoldsL: flightState.reynoldsL,
+        beta: 0.0,
+        vwStar: 0.0,
+        thermalBC: state.thermalBC,
+        plateLengthM: flightState.chordLengthM,
+      };
+    }
+    return {
+      prandtl: state.prandtl,
+      reynoldsL: state.reynoldsL,
+      beta: state.beta,
+      vwStar: state.vwStar,
+      thermalBC: state.thermalBC,
+      plateLengthM: 1.0,
+    };
+  }
+
+  function syncModeButtons(animate: boolean) {
+    const isFlight = state.mode === 'flight';
+
+    modeButtons.forEach((btn) => {
+      const active = btn.dataset.simMode === state.mode;
+      btn.setAttribute('aria-selected', String(active));
+      btn.classList.toggle('text-[var(--accent-contrast)]', active);
+      btn.classList.toggle('text-[var(--fg-muted)]', !active);
+    });
+
+    if (modeIndicator) {
+      if (animate && !reducedMotion) {
+        gsap.to(modeIndicator, {
+          xPercent: isFlight ? 100 : 0,
+          duration: 0.38,
+          ease: 'power3.inOut',
+        });
+      } else {
+        gsap.set(modeIndicator, { xPercent: isFlight ? 100 : 0 });
+      }
+    }
+  }
+
+  function switchMode(nextMode: SimMode) {
+    if (nextMode === state.mode) return;
+    state.mode = nextMode;
+    syncModeButtons(true);
+
+    const incomingDeck = nextMode === 'flight' ? deckFlight : deckDim;
+    const outgoingDeck = nextMode === 'flight' ? deckDim : deckFlight;
+    const incomingPresets = nextMode === 'flight' ? presetsFlight : presetsDim;
+    const outgoingPresets = nextMode === 'flight' ? presetsDim : presetsFlight;
+
+    // Swap preset bars
+    outgoingPresets.classList.add('hidden');
+    outgoingPresets.classList.remove('flex');
+    incomingPresets.classList.remove('hidden');
+    incomingPresets.classList.add('flex');
+
+    if (reducedMotion) {
+      outgoingDeck.classList.add('hidden');
+      incomingDeck.classList.remove('hidden');
+      syncControlsFromState();
+      recomputeAndUpdateUI();
+      return;
+    }
+
+    // Awwwards-style scanline sweep + staggered deck reveal
+    const incomingItems = incomingDeck.querySelectorAll('[data-deck-item]');
+    const tl = gsap.timeline();
+
+    if (scanline) {
+      tl.fromTo(
+        scanline,
+        { scaleX: 0, transformOrigin: 'left center', opacity: 1 },
+        { scaleX: 1, duration: 0.28, ease: 'power3.inOut' },
+        0
+      ).to(
+        scanline,
+        { scaleX: 0, transformOrigin: 'right center', duration: 0.28, ease: 'power3.out' },
+        0.24
+      );
+    }
+
+    tl.to(
+      outgoingDeck,
+      {
+        opacity: 0,
+        y: -8,
+        duration: 0.16,
+        ease: 'power2.in',
+        onComplete: () => {
+          outgoingDeck.classList.add('hidden');
+          gsap.set(outgoingDeck, { opacity: 1, y: 0 });
+          incomingDeck.classList.remove('hidden');
+          syncControlsFromState();
+          recomputeAndUpdateUI();
+        },
+      },
+      0
+    );
+
+    tl.fromTo(
+      incomingItems,
+      { opacity: 0, y: 16 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.38,
+        stagger: 0.035,
+        ease: 'power3.out',
+        clearProps: 'transform,opacity',
+      },
+      0.17
+    );
+
+    tl.fromTo(
+      incomingPresets,
+      { opacity: 0, x: nextMode === 'flight' ? 12 : -12 },
+      { opacity: 1, x: 0, duration: 0.3, ease: 'power2.out', clearProps: 'transform,opacity' },
+      0.16
+    );
+  }
+
   function syncControlsFromState() {
+    // Dimensionless controls
     prSlider.value = sliderFromPr(state.prandtl).toFixed(4);
     reSlider.value = sliderFromRe(state.reynoldsL).toFixed(4);
     betaSlider.value = state.beta.toFixed(3);
@@ -194,6 +392,27 @@ export function mountBoundaryLayerLab() {
     valBeta.textContent = (state.beta >= 0 ? '+' : '') + state.beta.toFixed(3);
     valVw.textContent = (state.vwStar >= 0 ? '+' : '') + state.vwStar.toFixed(2);
 
+    // Real Flight controls
+    flightState = computeISAFlightState(state.flight);
+    altSlider.value = String(state.flight.altitudeM);
+    tasSlider.value = String(state.flight.airspeedMs);
+    isaDevSlider.value = String(state.flight.isaDevC);
+    chordSlider.value = state.flight.chordLengthM.toFixed(1);
+
+    valAlt.textContent = `${state.flight.altitudeM.toLocaleString('en-US')} m · ${flightState.flightLevel}`;
+    valTas.textContent = `${state.flight.airspeedMs.toFixed(0)} m/s · ${flightState.airspeedKt.toFixed(0)} kt`;
+    valIsaDev.textContent = `ISA ${state.flight.isaDevC >= 0 ? '+' : '−'}${Math.abs(state.flight.isaDevC)} °C`;
+    valChord.textContent = `${state.flight.chordLengthM.toFixed(1)} m`;
+
+    // Live ISA Banner
+    isaOat.textContent = `${flightState.oatC >= 0 ? '+' : '−'}${Math.abs(flightState.oatC).toFixed(1)} °C (${flightState.oatK.toFixed(0)} K)`;
+    isaPressure.textContent = `${flightState.pressureHpa.toFixed(1)} hPa`;
+    isaRho.textContent = `${flightState.densityKgM3.toFixed(3)} kg/m³`;
+    isaMach.textContent = `M ${flightState.mach.toFixed(2)}`;
+    isaNu.textContent = `${formatNuSci(flightState.nuM2S)} m²/s`;
+    isaRe.textContent = formatSci(flightState.reynoldsL);
+
+    // Thermal BC buttons (both decks stay synchronized)
     bcButtons.forEach((btn) => {
       const active = btn.dataset.thermalBc === state.thermalBC;
       btn.setAttribute('aria-pressed', String(active));
@@ -205,8 +424,19 @@ export function mountBoundaryLayerLab() {
       btn.classList.toggle('border-[var(--border)]', !active);
     });
 
-    presetButtons.forEach((btn) => {
-      const active = btn.dataset.preset === activePreset;
+    // Presets highlight
+    dimPresetButtons.forEach((btn) => {
+      const active = btn.dataset.preset === activeDimPreset;
+      btn.classList.toggle('border-[var(--accent-strong)]', active);
+      btn.classList.toggle('bg-[var(--accent-strong)]', active);
+      btn.classList.toggle('text-[var(--accent-contrast)]', active);
+      btn.classList.toggle('border-[var(--border)]', !active);
+      btn.classList.toggle('bg-[var(--bg)]', !active);
+      btn.classList.toggle('text-[var(--fg-muted)]', !active);
+    });
+
+    flightPresetButtons.forEach((btn) => {
+      const active = btn.dataset.flightPreset === activeFlightPreset;
       btn.classList.toggle('border-[var(--accent-strong)]', active);
       btn.classList.toggle('bg-[var(--accent-strong)]', active);
       btn.classList.toggle('text-[var(--accent-contrast)]', active);
@@ -216,12 +446,28 @@ export function mountBoundaryLayerLab() {
     });
 
     if (scaleToggleBtn) {
-      scaleToggleBtn.textContent = state.autoScaleY ? 'Scale: Auto-Fit' : 'Scale: Fixed (28 mm)';
+      scaleToggleBtn.textContent = state.autoScaleY ? 'Scale: Auto-Fit' : 'Scale: Fixed';
     }
   }
 
+  function updateProbeLabel() {
+    const activeL = state.mode === 'flight' ? flightState.chordLengthM : 1.0;
+    const d99AtProbe = sampleAlongPlate(solution.xFrac, solution.delta99M, state.probeXFrac) * 1000;
+    const dT99AtProbe = sampleAlongPlate(solution.xFrac, solution.deltaT99M, state.probeXFrac) * 1000;
+    const posStr =
+      state.mode === 'flight'
+        ? `x = ${(state.probeXFrac * activeL).toFixed(2)} m`
+        : `x/L = ${state.probeXFrac.toFixed(2)}`;
+    outProbeInfo.textContent = `${posStr} · δ₉₉ = ${d99AtProbe.toFixed(2)} mm · δₜ = ${dT99AtProbe.toFixed(2)} mm`;
+  }
+
   function recomputeAndUpdateUI() {
-    solution = solveBoundaryLayer(state);
+    const solverInput = getActiveSolverInput();
+    solution = solveBoundaryLayer(solverInput);
+
+    const activeL = solverInput.plateLengthM ?? 1.0;
+    lblDelta99.innerHTML = `&delta;<sub>99</sub> (L = ${activeL.toFixed(1)} m)`;
+    lblDeltaT99.innerHTML = `&delta;<sub>T,99</sub> (L = ${activeL.toFixed(1)} m)`;
 
     const d99End = solution.delta99EndMm;
     const dT99End = solution.deltaT99EndMm;
@@ -235,10 +481,7 @@ export function mountBoundaryLayerLab() {
     outCd.textContent = solution.cdTotal.toFixed(5);
     outRegime.textContent = solution.regime;
 
-    const d99AtProbe = sampleAlongPlate(solution.xFrac, solution.delta99M, state.probeXFrac) * 1000;
-    const dT99AtProbe = sampleAlongPlate(solution.xFrac, solution.deltaT99M, state.probeXFrac) * 1000;
-    outProbeInfo.textContent = `x/L = ${state.probeXFrac.toFixed(2)} · δ₉₉ = ${d99AtProbe.toFixed(2)} mm · δₜ = ${dT99AtProbe.toFixed(2)} mm`;
-
+    updateProbeLabel();
     drawSimilarityProfiles();
     if (reducedMotion) {
       drawFlatPlateScene(0);
@@ -276,9 +519,8 @@ export function mountBoundaryLayerLab() {
     if (state.autoScaleY) {
       return Math.max(0.008, solution.maxThicknessM * 1.24);
     }
-    // Fixed reference scale (28 mm) so slider changes visibly grow/shrink delta & delta_T;
-    // gently expands only if thickness exceeds 25 mm (e.g. liquid metal Pr = 0.01)
-    return Math.max(0.028, solution.maxThicknessM * 1.15);
+    const baseFixedM = state.mode === 'flight' ? 0.065 : 0.028;
+    return Math.max(baseFixedM, solution.maxThicknessM * 1.15);
   }
 
   /* =========================================================================
@@ -293,20 +535,21 @@ export function mountBoundaryLayerLab() {
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, plateW, plateH);
 
-    // Layout margins inside plate canvas
-    const padL = plateW < 520 ? 52 : 76;
+    const padL = plateW < 520 ? 54 : 78;
     const padR = 24;
-    const padT = 28;
+    const padT = 30;
     const padB = 46;
     const plotW = Math.max(10, plateW - padL - padR);
     const plotH = Math.max(10, plateH - padT - padB);
     const plateY = padT + plotH;
 
+    const activeL = state.mode === 'flight' ? flightState.chordLengthM : 1.0;
+    const activeVw = state.mode === 'flight' ? 0 : state.vwStar;
     const yMaxM = getYScaleMaxM();
     const xToPx = (xf: number) => padL + xf * plotW;
     const yMToPx = (yM: number) => plateY - (yM / yMaxM) * plotH;
 
-    // 1. Subtle technical background grid
+    // 1. Technical grid & physical axes
     ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     const nGridY = 4;
@@ -337,10 +580,16 @@ export function mountBoundaryLayerLab() {
       ctx.font = '10px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      ctx.fillText(i === 0 ? 'x = 0' : `${(xf * 100).toFixed(0)}% L`, gx, plateY + 18);
+      const xLabel =
+        i === 0
+          ? 'x = 0'
+          : state.mode === 'flight'
+            ? `${(xf * activeL).toFixed(2)} m`
+            : `${(xf * 100).toFixed(0)}% L`;
+      ctx.fillText(xLabel, gx, plateY + 18);
     }
 
-    // 2. Freestream entry arrows on the left
+    // 2. Freestream entry arrows + Live Flight HUD
     ctx.strokeStyle = pal.axis;
     ctx.fillStyle = pal.axis;
     ctx.lineWidth = 1;
@@ -363,12 +612,16 @@ export function mountBoundaryLayerLab() {
       }
     }
     ctx.fillStyle = pal.textMuted;
-    ctx.font = '10px "Saira", sans-serif';
+    ctx.font = '10px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText('U∞, T∞', 10, padT - 18);
+    const freestreamHud =
+      state.mode === 'flight'
+        ? `U∞ ${flightState.airspeedMs.toFixed(0)} m/s · ${flightState.flightLevel} · OAT ${flightState.oatC >= 0 ? '+' : '−'}${Math.abs(flightState.oatC).toFixed(1)}°C · M ${flightState.mach.toFixed(2)}`
+        : `U∞, T∞ · Re_L = ${formatSci(state.reynoldsL)} · Pr = ${formatPr(state.prandtl)}`;
+    ctx.fillText(freestreamHud, 10, 8);
 
-    // 3. Thermal Boundary Layer filled region (delta_T,99)
+    // 3. Thermal BL fill
     const nX = solution.xFrac.length;
     ctx.save();
     ctx.beginPath();
@@ -378,7 +631,6 @@ export function mountBoundaryLayerLab() {
     }
     ctx.lineTo(xToPx(1), plateY);
     ctx.closePath();
-
     const maxThermPx = Math.max(12, plateY - Math.max(padT, yMToPx(solution.deltaT99EndMm / 1000)));
     const thermGrad = ctx.createLinearGradient(0, plateY - maxThermPx, 0, plateY);
     thermGrad.addColorStop(0, pal.thermalFillTop);
@@ -387,7 +639,7 @@ export function mountBoundaryLayerLab() {
     ctx.fill();
     ctx.restore();
 
-    // 4. Hydrodynamic Boundary Layer filled region (delta_99)
+    // 4. Hydrodynamic BL fill
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(xToPx(0), plateY);
@@ -396,7 +648,6 @@ export function mountBoundaryLayerLab() {
     }
     ctx.lineTo(xToPx(1), plateY);
     ctx.closePath();
-
     const maxHydroPx = Math.max(12, plateY - Math.max(padT, yMToPx(solution.delta99EndMm / 1000)));
     const hydroGrad = ctx.createLinearGradient(0, plateY - maxHydroPx, 0, plateY);
     hydroGrad.addColorStop(0, pal.hydroFillTop);
@@ -405,8 +656,10 @@ export function mountBoundaryLayerLab() {
     ctx.fill();
     ctx.restore();
 
-    // 5. Animated Velocity-Accurate Flow Tracer Particles
-    const speedBase = 0.24; // plate lengths per second in freestream
+    // 5. Velocity-accurate animated flow particles (speed visually scales with TAS in Flight mode!)
+    const speedBase =
+      state.mode === 'flight' ? 0.14 + (flightState.airspeedMs / 260) * 0.34 : 0.24;
+
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       const yM = p.yNorm * yMaxM;
@@ -416,7 +669,6 @@ export function mountBoundaryLayerLab() {
         const d99 = sampleAlongPlate(solution.xFrac, solution.delta99M, p.x);
         if (d99 > 1e-6 && yM < d99 * 1.15) {
           if (solution.hasTransition && p.x > solution.xTrFrac) {
-            // Turbulent 1/7 power-law profile inside turbulent zone
             uRatio = Math.pow(Math.min(1, yM / d99), 1 / 7);
           } else {
             const etaLocal = (yM / d99) * solution.eta99;
@@ -427,9 +679,8 @@ export function mountBoundaryLayerLab() {
 
       if (dt > 0 && !reducedMotion) {
         p.x += Math.max(0.06, uRatio) * speedBase * dt;
-        // Subtle vertical wall-normal drift when suction/blowing is active
-        if (p.x > 0 && p.x < 1 && Math.abs(state.vwStar) > 0.02) {
-          const yDelta = state.vwStar * 0.09 * dt * Math.exp(-p.yNorm * 2.5);
+        if (p.x > 0 && p.x < 1 && Math.abs(activeVw) > 0.02) {
+          const yDelta = activeVw * 0.09 * dt * Math.exp(-p.yNorm * 2.5);
           p.yNorm = Math.max(0.02, Math.min(0.96, p.yNorm + yDelta));
         }
         if (p.x > 1.03) {
@@ -453,7 +704,7 @@ export function mountBoundaryLayerLab() {
     }
     ctx.globalAlpha = 1;
 
-    // 6. Displacement Thickness delta*(x) subtle dotted line
+    // 6. Displacement thickness delta*(x)
     ctx.save();
     ctx.strokeStyle = pal.dispStroke;
     ctx.lineWidth = 1;
@@ -468,7 +719,7 @@ export function mountBoundaryLayerLab() {
     ctx.stroke();
     ctx.restore();
 
-    // 7. Thermal Boundary Layer Curve delta_T,99(x) (crisp dashed warm amber)
+    // 7. Thermal curve delta_T,99(x)
     ctx.save();
     ctx.strokeStyle = pal.thermalStroke;
     ctx.lineWidth = 2.2;
@@ -483,7 +734,7 @@ export function mountBoundaryLayerLab() {
     ctx.stroke();
     ctx.restore();
 
-    // 8. Hydrodynamic Boundary Layer Curve delta_99(x) (crisp solid steel/horizon)
+    // 8. Hydrodynamic curve delta_99(x)
     ctx.save();
     ctx.strokeStyle = pal.hydroStroke;
     ctx.lineWidth = 2.4;
@@ -497,8 +748,8 @@ export function mountBoundaryLayerLab() {
     ctx.stroke();
     ctx.restore();
 
-    // 9. Laminar -> Turbulent Transition Marker (if Re_L > Re_x,tr)
-    if (solution.hasTransition && solution.xTrFrac > 0.03 && solution.xTrFrac < 0.98) {
+    // 9. Transition marker x_tr
+    if (solution.hasTransition && solution.xTrFrac > 0.02 && solution.xTrFrac < 0.98) {
       const trX = xToPx(solution.xTrFrac);
       ctx.save();
       ctx.strokeStyle = pal.transition;
@@ -514,21 +765,20 @@ export function mountBoundaryLayerLab() {
       ctx.font = '600 10px "Saira", sans-serif';
       ctx.textAlign = solution.xTrFrac > 0.78 ? 'right' : 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(
-        `TRANSITION x_tr = ${(solution.xTrFrac * 100).toFixed(0)}% L`,
-        trX + (solution.xTrFrac > 0.78 ? -6 : 6),
-        padT + 4
-      );
+      const trText =
+        state.mode === 'flight'
+          ? `TRANSITION x_tr = ${(solution.xTrFrac * activeL).toFixed(2)} m`
+          : `TRANSITION x_tr = ${(solution.xTrFrac * 100).toFixed(0)}% L`;
+      ctx.fillText(trText, trX + (solution.xTrFrac > 0.78 ? -6 : 6), padT + 4);
     }
 
-    // 10. Interactive Probe Station Cross-Section + Live Velocity Profile Arrows u(y)
+    // 10. Interactive probe station + velocity vectors
     const probeX = xToPx(state.probeXFrac);
     const probeD99M = sampleAlongPlate(solution.xFrac, solution.delta99M, state.probeXFrac);
     const probeDT99M = sampleAlongPlate(solution.xFrac, solution.deltaT99M, state.probeXFrac);
     const probeD99Y = Math.max(padT, yMToPx(probeD99M));
     const probeDT99Y = Math.max(padT, yMToPx(probeDT99M));
 
-    // Probe vertical guideline
     ctx.save();
     ctx.strokeStyle = pal.probe;
     ctx.lineWidth = 1;
@@ -539,7 +789,6 @@ export function mountBoundaryLayerLab() {
     ctx.stroke();
     ctx.restore();
 
-    // Draw local velocity vectors u(y) extending right from probe line
     const vecMaxW = Math.min(48, plotW * 0.085);
     const nVecs = 9;
     const vecTopM = Math.min(yMaxM * 0.95, Math.max(probeD99M * 1.15, yMaxM * 0.25));
@@ -589,13 +838,12 @@ export function mountBoundaryLayerLab() {
       }
     }
 
-    // Highlight squares at probe intersections on delta_99 and delta_T,99
     ctx.fillStyle = pal.hydroStroke;
     ctx.fillRect(probeX - 3.5, probeD99Y - 3.5, 7, 7);
     ctx.fillStyle = pal.thermalStroke;
     ctx.fillRect(probeX - 3.5, probeDT99Y - 3.5, 7, 7);
 
-    // Inline curve labels near trailing edge
+    // Inline trailing-edge curve labels
     const labelX = xToPx(0.985);
     const yHydroEnd = Math.max(padT + 10, yMToPx(solution.delta99EndMm / 1000));
     let yThermEnd = Math.max(padT + 10, yMToPx(solution.deltaT99EndMm / 1000));
@@ -611,9 +859,8 @@ export function mountBoundaryLayerLab() {
     ctx.fillStyle = pal.thermalStroke;
     ctx.fillText(`δₜ = ${solution.deltaT99EndMm.toFixed(1)} mm`, labelX, yThermEnd - 8);
 
-    // 11. Solid Flat Plate Surface + Thermal Wall Glow + Permeable Suction/Blowing Arrows
+    // 11. Solid Flat Plate Surface + Thermal Wall Glow + Permeable Arrows
     const plateThick = 11;
-    // Wall thermal surface bar (uniform for isothermal, growing hotter downstream for constant flux!)
     const wallGrad = ctx.createLinearGradient(padL, 0, padL + plotW, 0);
     if (state.thermalBC === 'const-flux') {
       wallGrad.addColorStop(0, 'rgba(232, 141, 85, 0.25)');
@@ -625,7 +872,6 @@ export function mountBoundaryLayerLab() {
     ctx.fillStyle = wallGrad;
     ctx.fillRect(padL, plateY - 2, plotW, 3);
 
-    // Plate body with diagonal hatching
     ctx.fillStyle = pal.plateFill;
     ctx.fillRect(padL, plateY + 1, plotW, plateThick);
     ctx.strokeStyle = pal.plateStroke;
@@ -635,11 +881,10 @@ export function mountBoundaryLayerLab() {
     ctx.lineTo(padL + plotW, plateY + 1);
     ctx.stroke();
 
-    // Suction / Blowing permeable wall arrows
-    if (Math.abs(state.vwStar) > 0.025) {
-      const isBlowing = state.vwStar > 0;
+    if (Math.abs(activeVw) > 0.025) {
+      const isBlowing = activeVw > 0;
       const nArrows = 11;
-      const arrowLen = 7 + Math.min(11, Math.abs(state.vwStar) * 18);
+      const arrowLen = 7 + Math.min(11, Math.abs(activeVw) * 18);
       ctx.strokeStyle = pal.hydroStroke;
       ctx.fillStyle = pal.hydroStroke;
       ctx.lineWidth = 1.2;
@@ -686,11 +931,13 @@ export function mountBoundaryLayerLab() {
     const w = Math.max(10, profileW - padL - padR);
     const h = Math.max(10, profileH - padT - padB);
 
-    const etaPlotMax = Math.min(12, Math.max(6.0, Math.max(solution.eta99, Math.min(solution.etaT99, 11.5)) * 1.18));
+    const etaPlotMax = Math.min(
+      12,
+      Math.max(6.0, Math.max(solution.eta99, Math.min(solution.etaT99, 11.5)) * 1.18)
+    );
     const valToX = (v: number) => padL + Math.max(0, Math.min(1, v)) * w;
     const etaToY = (e: number) => padT + h - Math.min(1, e / etaPlotMax) * h;
 
-    // Grid
     ctx.strokeStyle = pal.grid;
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
@@ -707,9 +954,8 @@ export function mountBoundaryLayerLab() {
       ctx.fillText((i * 0.25).toFixed(2), gx, padT + h + 8);
     }
 
-    const etaTicks = 4;
-    for (let i = 0; i <= etaTicks; i++) {
-      const ev = (i / etaTicks) * etaPlotMax;
+    for (let i = 0; i <= 4; i++) {
+      const ev = (i / 4) * etaPlotMax;
       const gy = etaToY(ev);
       ctx.beginPath();
       ctx.moveTo(padL, gy);
@@ -723,7 +969,6 @@ export function mountBoundaryLayerLab() {
       ctx.fillText(ev.toFixed(1), padL - 7, gy);
     }
 
-    // Axes
     ctx.strokeStyle = pal.axis;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -732,7 +977,6 @@ export function mountBoundaryLayerLab() {
     ctx.lineTo(padL + w, padT + h);
     ctx.stroke();
 
-    // Axis title
     ctx.fillStyle = pal.textMuted;
     ctx.font = '10px "Saira", sans-serif';
     ctx.textAlign = 'left';
@@ -741,7 +985,6 @@ export function mountBoundaryLayerLab() {
     ctx.textAlign = 'right';
     ctx.fillText('u/U∞  |  θ', padL + w, padT - 18);
 
-    // Horizontal threshold markers for eta99 and etaT99
     if (solution.eta99 <= etaPlotMax) {
       const y99 = etaToY(solution.eta99);
       ctx.save();
@@ -768,7 +1011,6 @@ export function mountBoundaryLayerLab() {
       ctx.restore();
     }
 
-    // Thermal profile theta(eta)
     ctx.save();
     ctx.strokeStyle = pal.thermalStroke;
     ctx.lineWidth = 2.1;
@@ -785,7 +1027,6 @@ export function mountBoundaryLayerLab() {
     ctx.stroke();
     ctx.restore();
 
-    // Velocity profile f'(eta) = u / Ue
     ctx.save();
     ctx.strokeStyle = pal.hydroStroke;
     ctx.lineWidth = 2.3;
@@ -805,42 +1046,62 @@ export function mountBoundaryLayerLab() {
   // Event bindings
   const onPrInput = () => {
     state.prandtl = prFromSlider(parseFloat(prSlider.value));
-    activePreset = '';
+    activeDimPreset = '';
     syncControlsFromState();
     recomputeAndUpdateUI();
   };
-
   const onReInput = () => {
     state.reynoldsL = reFromSlider(parseFloat(reSlider.value));
-    activePreset = '';
+    activeDimPreset = '';
     syncControlsFromState();
     recomputeAndUpdateUI();
   };
-
   const onBetaInput = () => {
     state.beta = parseFloat(betaSlider.value);
-    activePreset = '';
+    activeDimPreset = '';
+    syncControlsFromState();
+    recomputeAndUpdateUI();
+  };
+  const onVwInput = () => {
+    state.vwStar = parseFloat(vwSlider.value);
+    activeDimPreset = '';
     syncControlsFromState();
     recomputeAndUpdateUI();
   };
 
-  const onVwInput = () => {
-    state.vwStar = parseFloat(vwSlider.value);
-    activePreset = '';
+  const onAltInput = () => {
+    state.flight.altitudeM = parseFloat(altSlider.value);
+    activeFlightPreset = '';
+    syncControlsFromState();
+    recomputeAndUpdateUI();
+  };
+  const onTasInput = () => {
+    state.flight.airspeedMs = parseFloat(tasSlider.value);
+    activeFlightPreset = '';
+    syncControlsFromState();
+    recomputeAndUpdateUI();
+  };
+  const onIsaDevInput = () => {
+    state.flight.isaDevC = parseFloat(isaDevSlider.value);
+    activeFlightPreset = '';
+    syncControlsFromState();
+    recomputeAndUpdateUI();
+  };
+  const onChordInput = () => {
+    state.flight.chordLengthM = parseFloat(chordSlider.value);
+    activeFlightPreset = '';
     syncControlsFromState();
     recomputeAndUpdateUI();
   };
 
   const updateProbeFromPointer = (e: PointerEvent) => {
     const rect = plateCanvas.getBoundingClientRect();
-    const padL = plateW < 520 ? 52 : 76;
+    const padL = plateW < 520 ? 54 : 78;
     const padR = 24;
     const plotW = Math.max(10, rect.width - padL - padR);
     const xf = (e.clientX - rect.left - padL) / plotW;
     state.probeXFrac = Math.max(0.06, Math.min(0.96, xf));
-    const d99AtProbe = sampleAlongPlate(solution.xFrac, solution.delta99M, state.probeXFrac) * 1000;
-    const dT99AtProbe = sampleAlongPlate(solution.xFrac, solution.deltaT99M, state.probeXFrac) * 1000;
-    outProbeInfo.textContent = `x/L = ${state.probeXFrac.toFixed(2)} · δ₉₉ = ${d99AtProbe.toFixed(2)} mm · δₜ = ${dT99AtProbe.toFixed(2)} mm`;
+    updateProbeLabel();
     if (reducedMotion) drawFlatPlateScene(0);
   };
 
@@ -862,11 +1123,26 @@ export function mountBoundaryLayerLab() {
   betaSlider.addEventListener('input', onBetaInput);
   vwSlider.addEventListener('input', onVwInput);
 
+  altSlider.addEventListener('input', onAltInput);
+  tasSlider.addEventListener('input', onTasInput);
+  isaDevSlider.addEventListener('input', onIsaDevInput);
+  chordSlider.addEventListener('input', onChordInput);
+
   plateCanvas.addEventListener('pointerdown', onPlateDown);
   plateCanvas.addEventListener('pointermove', onPlateMove);
   window.addEventListener('pointerup', onPlateUp);
 
-  const bcHandlers: Array<() => void> = [];
+  const dynamicHandlers: Array<() => void> = [];
+
+  modeButtons.forEach((btn) => {
+    const handler = () => {
+      const m = btn.dataset.simMode as SimMode | undefined;
+      if (m) switchMode(m);
+    };
+    btn.addEventListener('click', handler);
+    dynamicHandlers.push(() => btn.removeEventListener('click', handler));
+  });
+
   bcButtons.forEach((btn) => {
     const handler = () => {
       state.thermalBC = (btn.dataset.thermalBc as ThermalBC) || 'isothermal';
@@ -874,22 +1150,35 @@ export function mountBoundaryLayerLab() {
       recomputeAndUpdateUI();
     };
     btn.addEventListener('click', handler);
-    bcHandlers.push(() => btn.removeEventListener('click', handler));
+    dynamicHandlers.push(() => btn.removeEventListener('click', handler));
   });
 
-  const presetHandlers: Array<() => void> = [];
-  presetButtons.forEach((btn) => {
+  dimPresetButtons.forEach((btn) => {
     const handler = () => {
       const key = btn.dataset.preset || 'air';
-      const preset = PRESETS[key];
+      const preset = DIM_PRESETS[key];
       if (!preset) return;
       Object.assign(state, preset);
-      activePreset = key;
+      activeDimPreset = key;
       syncControlsFromState();
       recomputeAndUpdateUI();
     };
     btn.addEventListener('click', handler);
-    presetHandlers.push(() => btn.removeEventListener('click', handler));
+    dynamicHandlers.push(() => btn.removeEventListener('click', handler));
+  });
+
+  flightPresetButtons.forEach((btn) => {
+    const handler = () => {
+      const key = btn.dataset.flightPreset || 'cruise';
+      const preset = FLIGHT_PRESETS[key];
+      if (!preset) return;
+      state.flight = { ...preset };
+      activeFlightPreset = key;
+      syncControlsFromState();
+      recomputeAndUpdateUI();
+    };
+    btn.addEventListener('click', handler);
+    dynamicHandlers.push(() => btn.removeEventListener('click', handler));
   });
 
   const onScaleToggle = () => {
@@ -899,7 +1188,6 @@ export function mountBoundaryLayerLab() {
   };
   scaleToggleBtn?.addEventListener('click', onScaleToggle);
 
-  // Re-render similarity profiles cleanly when Light/Dark theme toggles
   const themeObserver = new MutationObserver(() => {
     drawSimilarityProfiles();
     drawFlatPlateScene(0);
@@ -916,6 +1204,7 @@ export function mountBoundaryLayerLab() {
 
   window.addEventListener('resize', resizeCanvases, { passive: true });
 
+  syncModeButtons(false);
   syncControlsFromState();
   resizeCanvases();
   recomputeAndUpdateUI();
@@ -937,12 +1226,15 @@ export function mountBoundaryLayerLab() {
     reSlider.removeEventListener('input', onReInput);
     betaSlider.removeEventListener('input', onBetaInput);
     vwSlider.removeEventListener('input', onVwInput);
+    altSlider.removeEventListener('input', onAltInput);
+    tasSlider.removeEventListener('input', onTasInput);
+    isaDevSlider.removeEventListener('input', onIsaDevInput);
+    chordSlider.removeEventListener('input', onChordInput);
     plateCanvas.removeEventListener('pointerdown', onPlateDown);
     plateCanvas.removeEventListener('pointermove', onPlateMove);
     window.removeEventListener('pointerup', onPlateUp);
     scaleToggleBtn?.removeEventListener('click', onScaleToggle);
-    bcHandlers.forEach((fn) => fn());
-    presetHandlers.forEach((fn) => fn());
+    dynamicHandlers.forEach((fn) => fn());
     themeObserver.disconnect();
     visObserver.disconnect();
     window.removeEventListener('resize', resizeCanvases);
