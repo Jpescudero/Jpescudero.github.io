@@ -1,9 +1,15 @@
 ---
 /**
  * Live interactive 2D Flat-Plate Boundary Layer Simulator.
- * Supports two animated input modes:
- *   01 // DIMENSIONLESS (Pr, Re_L, beta, vw*)
- *   02 // REAL FLIGHT · ISA (Altitude, Airspeed m/s, ISA ΔT -> OAT & P, Chord L -> computes Re_L)
+ *
+ * Layout:
+ *  - Two synchronized side-by-side non-overlapping viewports:
+ *      01 // Hydrodynamic Boundary Layer (delta_99, delta*, velocity profile vectors & particles)
+ *      02 // Thermal Boundary Layer (delta_T,99, 2D thermal plume, isotherms & temperature profile)
+ *  - Animated Dual-Card Parameter Deck (3D flip / sweep between two cards):
+ *      Card 01 // Dimensionless Parameters (Pr, Re_L, beta, vw*, Thermal BC)
+ *      Card 02 // Real Aircraft & ISA Atmosphere Mini-Simulator
+ *                 (Altitude h, direct OAT Temperature at altitude, Pitot Pressure <-> TAS m/s, Chord L)
  */
 interface Props {
   notebookUrl?: string;
@@ -17,7 +23,7 @@ const { notebookUrl } = Astro.props;
   class="not-prose editorial-card my-8 overflow-hidden"
 >
   <div id="bl-simulator-root" class="relative z-10">
-    <!-- Top Simulator Header + Dual Mode Switcher -->
+    <!-- Top Simulator Header -->
     <div class="orano-hatch border-b border-[var(--border)] px-5 py-4 sm:px-7">
       <div class="flex flex-wrap items-center justify-between gap-4">
         <div class="flex items-center gap-3">
@@ -27,7 +33,7 @@ const { notebookUrl } = Astro.props;
               Live Flat-Plate Boundary Layer Simulator
             </h2>
             <p class="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
-              Real-time RK4 shooting + Pohlhausen / Tridiagonal solver &middot; Drag sliders or sweep mouse over plate
+              Synchronized Hydrodynamic &amp; Thermal Viewports &middot; Real-time RK4 + Pohlhausen / ISA Pitot-Static Solver
             </p>
           </div>
         </div>
@@ -45,122 +51,38 @@ const { notebookUrl } = Astro.props;
             data-cursor-label="SCALE"
             class="border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] cursor-pointer"
           >
-            Scale: Fixed (28 mm)
-          </button>
-        </div>
-      </div>
-
-      <!-- Dual Mode Selector: Dimensionless <-> Real Flight (ISA) -->
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] pt-4">
-        <div
-          id="sim-mode-switcher"
-          role="tablist"
-          aria-label="Simulator input mode"
-          class="relative inline-grid grid-cols-2 border border-[var(--border-strong)] bg-[var(--bg)] p-0.5"
-        >
-          <!-- Animated Sliding Mode Pill -->
-          <span
-            id="sim-mode-indicator"
-            aria-hidden="true"
-            class="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] bg-[var(--accent-strong)]"
-          ></span>
-
-          <button
-            type="button"
-            role="tab"
-            id="mode-btn-dim"
-            data-sim-mode="dimensionless"
-            data-cursor-label="DIM"
-            aria-selected="true"
-            class="relative z-10 px-3.5 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] transition-colors duration-250 sm:px-4 sm:text-[11px] cursor-pointer"
-          >
-            01 // Dimensionless
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="mode-btn-flight"
-            data-sim-mode="flight"
-            data-cursor-label="FLIGHT"
-            aria-selected="false"
-            class="relative z-10 px-3.5 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] transition-colors duration-250 sm:px-4 sm:text-[11px] cursor-pointer"
-          >
-            02 // Real Flight (ISA)
-          </button>
-        </div>
-
-        <!-- Mode-Specific Quick Presets -->
-        <div id="presets-dim" class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Dimensionless presets">
-          <span class="mr-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">Presets:</span>
-          <button type="button" data-preset="air" data-cursor-label="AIR" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Air (Pr 0.71)
-          </button>
-          <button type="button" data-preset="metal" data-cursor-label="METAL" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Liquid Metal
-          </button>
-          <button type="button" data-preset="water" data-cursor-label="WATER" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Water (Pr 7)
-          </button>
-          <button type="button" data-preset="suction" data-cursor-label="LFC" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Suction
-          </button>
-          <button type="button" data-preset="separation" data-cursor-label="SEP" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Separation
-          </button>
-          <button type="button" data-preset="turbulent" data-cursor-label="TURB" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Turbulent
-          </button>
-        </div>
-
-        <div id="presets-flight" class="hidden flex-wrap items-center gap-1.5" role="group" aria-label="Aircraft flight presets">
-          <span class="mr-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">Flight:</span>
-          <button type="button" data-flight-preset="cruise" data-cursor-label="CRUISE" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            A320 Cruise (FL350)
-          </button>
-          <button type="button" data-flight-preset="climb" data-cursor-label="CLIMB" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Climb (FL180)
-          </button>
-          <button type="button" data-flight-preset="approach" data-cursor-label="APP" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Approach (SL)
-          </button>
-          <button type="button" data-flight-preset="hotday" data-cursor-label="ISA+20" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            Hot Day (ISA+20)
-          </button>
-          <button type="button" data-flight-preset="uav" data-cursor-label="UAV" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
-            UAV (25 m/s)
+            Scale: Fixed (Synced)
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Main Interactive Canvases: Flat Plate (Left) + Similarity Profiles (Right) -->
-    <div class="grid border-b border-[var(--border)] lg:grid-cols-[1fr_270px]">
-      <!-- Physical Flat-Plate Drawing -->
-      <div class="relative border-b border-[var(--border)] lg:border-r lg:border-b-0">
-        <!-- Legend & Live Probe Readout -->
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/60 px-4 py-2 font-mono text-[10px]">
-          <div class="flex flex-wrap items-center gap-4">
-            <span class="inline-flex items-center gap-1.5 text-[var(--fg)]">
-              <span class="inline-block h-[2.5px] w-4 bg-[#1d2d44] dark:bg-[#748cab]"></span>
-              Hydrodynamic &delta;<sub>99</sub>(x)
+    <!-- Dual Side-by-Side Non-Overlapping Boundary Layer Viewports (Synchronized Scale & Probe) -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-2">
+      <!-- LEFT VIEWPORT: Hydrodynamic / Velocity Boundary Layer -->
+      <div class="flex flex-col border-b border-[var(--border)] lg:border-r lg:border-b-0">
+        <div class="flex min-h-[38px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-2 font-mono text-[10px]">
+          <div class="flex items-center gap-3 whitespace-nowrap">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)]">
+              01 // Hydrodynamic
             </span>
             <span class="inline-flex items-center gap-1.5 text-[var(--fg)]">
-              <span class="inline-block h-[2.5px] w-4 border-t-2 border-dashed border-[#c85a2b] dark:border-[#e88d55]"></span>
-              Thermal &delta;<sub>T,99</sub>(x)
+              <span class="inline-block h-[2.5px] w-3.5 bg-[#1d2d44] dark:bg-[#748cab]"></span>
+              &delta;<sub>99</sub>(x)
             </span>
             <span class="hidden items-center gap-1.5 text-[var(--fg-muted)] sm:inline-flex">
-              <span class="inline-block h-[1.5px] w-3.5 border-t border-dotted border-[var(--fg-muted)]"></span>
-              Displacement &delta;*(x)
+              <span class="inline-block h-[1.5px] w-3 border-t border-dotted border-[var(--fg-muted)]"></span>
+              &delta;*(x)
             </span>
           </div>
-          <span id="out-probe-info" class="text-[var(--fg-muted)]">
-            x/L = 0.65
+          <span id="out-probe-hydro" class="truncate whitespace-nowrap text-[var(--fg-muted)]">
+            x/L = 0.65 &middot; &delta;<sub>99</sub> = 4.96 mm
           </span>
         </div>
 
-        <div class="relative h-[300px] w-full sm:h-[340px]">
+        <div class="relative h-[270px] w-full sm:h-[310px]">
           <canvas
-            id="bl-plate-canvas"
+            id="bl-hydro-canvas"
             data-cursor="card"
             data-cursor-label="PROBE"
             class="block h-full w-full touch-none"
@@ -168,191 +90,372 @@ const { notebookUrl } = Astro.props;
         </div>
       </div>
 
-      <!-- Synchronized Dimensionless Profiles u/Ue(eta) & theta(eta) -->
+      <!-- RIGHT VIEWPORT: Thermal Boundary Layer -->
       <div class="flex flex-col">
-        <div class="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg)]/60 px-4 py-2 font-mono text-[10px] text-[var(--fg-muted)]">
-          <span>SIMILARITY PROFILES</span>
-          <span>f&apos;(&eta;) &amp; &theta;(&eta;)</span>
+        <div class="flex min-h-[38px] items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-2 font-mono text-[10px]">
+          <div class="flex items-center gap-3 whitespace-nowrap">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[#c85a2b] dark:text-[#e88d55]">
+              02 // Thermal
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-[var(--fg)]">
+              <span class="inline-block h-[2.5px] w-3.5 border-t-2 border-dashed border-[#c85a2b] dark:border-[#e88d55]"></span>
+              &delta;<sub>T,99</sub>(x)
+            </span>
+            <span id="out-thermal-bc-tag" class="hidden border border-[var(--border)] px-1.5 py-0 text-[9px] leading-tight text-[var(--fg-muted)] sm:inline-block">
+              T<sub>w</sub> Const
+            </span>
+          </div>
+          <span id="out-probe-thermal" class="truncate whitespace-nowrap text-[#c85a2b] dark:text-[#e88d55]">
+            &delta;<sub>T,99</sub> = 5.66 mm &middot; &delta;<sub>T</sub>/&delta; = 1.14&times;
+          </span>
         </div>
-        <div class="relative h-[220px] w-full flex-1 lg:h-auto">
-          <canvas id="bl-profile-canvas" class="block h-full w-full"></canvas>
+
+        <div class="relative h-[270px] w-full sm:h-[310px]">
+          <canvas
+            id="bl-thermal-canvas"
+            data-cursor="card"
+            data-cursor-label="PROBE"
+            class="block h-full w-full touch-none"
+          ></canvas>
         </div>
       </div>
     </div>
 
-    <!-- Animated Slider Deck Container (with Scanline Sweep Accent) -->
-    <div id="sim-deck-container" class="relative overflow-hidden border-b border-[var(--border)]">
+    <!-- =====================================================================
+         DUAL-CARD PARAMETER DECK BAR (Card 01 Dimensionless <-> Card 02 ISA Flight)
+         ===================================================================== -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/80 px-5 py-3 sm:px-7">
+      <!-- Card Tabs -->
+      <div
+        id="sim-mode-switcher"
+        role="tablist"
+        aria-label="Parameter card selector"
+        class="relative inline-grid grid-cols-2 border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-0.5"
+      >
+        <span
+          id="sim-mode-indicator"
+          aria-hidden="true"
+          class="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] bg-[var(--accent-strong)]"
+        ></span>
+
+        <button
+          type="button"
+          role="tab"
+          id="mode-btn-dim"
+          data-sim-mode="dimensionless"
+          data-cursor-label="CARD 01"
+          aria-selected="true"
+          class="relative z-10 px-3 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] transition-colors duration-250 sm:px-4 sm:text-[11px] cursor-pointer"
+        >
+          Card 01 // Dimensionless
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="mode-btn-flight"
+          data-sim-mode="flight"
+          data-cursor-label="CARD 02"
+          aria-selected="false"
+          class="relative z-10 px-3 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] transition-colors duration-250 sm:px-4 sm:text-[11px] cursor-pointer"
+        >
+          Card 02 // Real Aircraft (ISA)
+        </button>
+      </div>
+
+      <!-- Tactile Flip-Card Action Button -->
+      <button
+        type="button"
+        id="btn-flip-card"
+        data-cursor-label="FLIP"
+        class="sim-flip-cta group inline-flex items-center gap-2.5 border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-1.5 font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)] transition hover:border-[#c85a2b] hover:bg-[var(--bg-subtle)] dark:hover:border-[#e88d55] sm:text-[11px] cursor-pointer"
+      >
+        <span class="sim-flip-dot h-2 w-2 bg-[#c85a2b] dark:bg-[#e88d55]" aria-hidden="true"></span>
+        <span id="flip-cta-label">Flip to Real Aircraft &amp; ISA Card</span>
+        <span class="font-mono text-xs transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden="true">&rlarr;</span>
+      </button>
+    </div>
+
+    <!-- Animated 3D Card Stage Container -->
+    <div id="sim-deck-container" class="sim-card-stage relative overflow-hidden border-b border-[var(--border)]">
       <div
         id="sim-mode-scanline"
         aria-hidden="true"
         class="pointer-events-none absolute top-0 right-0 left-0 z-20 h-[2px] origin-left scale-x-0 bg-gradient-to-r from-[#748cab] via-[#e88d55] to-[#f0ebd8]"
       ></div>
 
-      <!-- MODE 1: DIMENSIONLESS SLIDERS -->
-      <div id="deck-dimensionless" class="grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-5">
-        <!-- Prandtl Number -->
-        <div data-deck-item class="flex flex-col justify-between">
-          <div class="flex items-baseline justify-between gap-2">
-            <label for="slider-pr" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-              Prandtl (Pr)
-            </label>
-            <span id="val-pr" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">0.71</span>
-          </div>
-          <input id="slider-pr" type="range" min="0" max="1" step="0.002" value="0.4628" class="sim-slider mt-3 w-full" />
-          <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-            <span>0.01 (metal)</span>
-            <span>100 (oil)</span>
-          </div>
-        </div>
-
-        <!-- Reynolds Number -->
-        <div data-deck-item class="flex flex-col justify-between">
-          <div class="flex items-baseline justify-between gap-2">
-            <label for="slider-re" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-              Reynolds (Re<sub>L</sub>)
-            </label>
-            <span id="val-re" class="font-mono text-xs font-semibold text-[var(--fg)]">6.38&times;10&sup5;</span>
-          </div>
-          <input id="slider-re" type="range" min="0" max="1" step="0.002" value="0.5467" class="sim-slider mt-3 w-full" />
-          <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-            <span>10&sup4;</span>
-            <span>2&times;10&sup7;</span>
-          </div>
-        </div>
-
-        <!-- Falkner-Skan Pressure Gradient -->
-        <div data-deck-item class="flex flex-col justify-between">
-          <div class="flex items-baseline justify-between gap-2">
-            <label for="slider-beta" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-              Pressure (&beta;)
-            </label>
-            <span id="val-beta" class="font-mono text-xs font-semibold text-[var(--fg)]">+0.000</span>
-          </div>
-          <input id="slider-beta" type="range" min="-0.195" max="1.5" step="0.005" value="0" class="sim-slider mt-3 w-full" />
-          <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-            <span>&minus;0.195 (sep)</span>
-            <span>+1.50 (fav)</span>
-          </div>
-        </div>
-
-        <!-- Wall Suction / Blowing -->
-        <div data-deck-item class="flex flex-col justify-between">
-          <div class="flex items-baseline justify-between gap-2">
-            <label for="slider-vw" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-              Suction / Blow (v<sub>w</sub>*)
-            </label>
-            <span id="val-vw" class="font-mono text-xs font-semibold text-[var(--fg)]">+0.00</span>
-          </div>
-          <input id="slider-vw" type="range" min="-0.5" max="0.58" step="0.01" value="0" class="sim-slider mt-3 w-full" />
-          <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-            <span>&minus;0.50 (suct)</span>
-            <span>+0.58 (blow)</span>
-          </div>
-        </div>
-
-        <!-- Thermal Wall Boundary Condition -->
-        <div data-deck-item class="flex flex-col justify-between sm:col-span-2 lg:col-span-1">
-          <span class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-            Thermal Wall BC
-          </span>
-          <div class="mt-2.5 grid grid-cols-2 gap-1.5">
-            <button type="button" data-thermal-bc="isothermal" data-cursor-label="TW" class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer">
-              T<sub>w</sub> Const
+      <!-- ===================================================================
+           CARD 01: DIMENSIONLESS PARAMETERS (Pr, Re_L, beta, vw*, Thermal BC)
+           =================================================================== -->
+      <div id="deck-dimensionless" class="sim-card-face">
+        <!-- Quick Dimensionless Presets -->
+        <div
+          id="presets-dim"
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/40 px-5 py-2.5 sm:px-7"
+          role="group"
+          aria-label="Dimensionless presets"
+        >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">Presets:</span>
+            <button type="button" data-preset="air" data-cursor-label="AIR" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Air (<span class="normal-case">Pr</span> 0.71)
             </button>
-            <button type="button" data-thermal-bc="const-flux" data-cursor-label="QW" class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer">
-              q<sub>w</sub> Const
+            <button type="button" data-preset="metal" data-cursor-label="METAL" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Liquid Metal
+            </button>
+            <button type="button" data-preset="water" data-cursor-label="WATER" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Water (<span class="normal-case">Pr</span> 7)
+            </button>
+            <button type="button" data-preset="suction" data-cursor-label="LFC" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Suction
+            </button>
+            <button type="button" data-preset="separation" data-cursor-label="SEP" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Separation
+            </button>
+            <button type="button" data-preset="turbulent" data-cursor-label="TURB" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.15em] transition cursor-pointer">
+              Turbulent
             </button>
           </div>
-          <span class="mt-1.5 font-mono text-[9px] text-[var(--fg-muted)]">
-            Pohlhausen / Tridiagonal
+          <span class="hidden font-mono text-[10px] text-[var(--fg-muted)] md:inline">
+            Canonical Plate L = 1.0 m
           </span>
+        </div>
+
+        <!-- Dimensionless Sliders -->
+        <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-5">
+          <!-- Prandtl Number -->
+          <div data-deck-item class="flex flex-col justify-between">
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="slider-pr" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Prandtl (<span class="normal-case">Pr</span>)
+              </label>
+              <span id="val-pr" class="whitespace-nowrap font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">0.71</span>
+            </div>
+            <input id="slider-pr" type="range" min="0" max="1" step="0.002" value="0.4628" class="sim-slider mt-3 w-full" />
+            <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+              <span>0.01 (metal)</span>
+              <span>100 (oil)</span>
+            </div>
+          </div>
+
+          <!-- Reynolds Number -->
+          <div data-deck-item class="flex flex-col justify-between">
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="slider-re" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Reynolds (<span class="normal-case">Re<sub>L</sub></span>)
+              </label>
+              <span id="val-re" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">6.38&times;10<sup>5</sup></span>
+            </div>
+            <input id="slider-re" type="range" min="0" max="1" step="0.002" value="0.5467" class="sim-slider mt-3 w-full" />
+            <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+              <span>10<sup>4</sup></span>
+              <span>2&times;10<sup>7</sup></span>
+            </div>
+          </div>
+
+          <!-- Falkner-Skan Pressure Gradient -->
+          <div data-deck-item class="flex flex-col justify-between">
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="slider-beta" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Pressure (<span class="normal-case">&beta;</span>)
+              </label>
+              <span id="val-beta" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">+0.000</span>
+            </div>
+            <input id="slider-beta" type="range" min="-0.195" max="1.5" step="0.005" value="0" class="sim-slider mt-3 w-full" />
+            <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+              <span>&minus;0.195 (sep)</span>
+              <span>+1.50 (fav)</span>
+            </div>
+          </div>
+
+          <!-- Wall Suction / Blowing -->
+          <div data-deck-item class="flex flex-col justify-between">
+            <div class="flex items-baseline justify-between gap-2">
+              <label for="slider-vw" class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Suction (<span class="normal-case">v<sub>w</sub>*</span>)
+              </label>
+              <span id="val-vw" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">+0.00</span>
+            </div>
+            <input id="slider-vw" type="range" min="-0.5" max="0.58" step="0.01" value="0" class="sim-slider mt-3 w-full" />
+            <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+              <span>&minus;0.50 (suct)</span>
+              <span>+0.58 (blow)</span>
+            </div>
+          </div>
+
+          <!-- Thermal Wall Boundary Condition -->
+          <div data-deck-item class="flex flex-col justify-between sm:col-span-2 lg:col-span-1">
+            <span class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+              Thermal Wall BC
+            </span>
+            <div class="mt-2.5 grid grid-cols-2 gap-1.5">
+              <button type="button" data-thermal-bc="isothermal" data-cursor-label="TW" class="border px-2 py-1.5 font-mono text-[10px] tracking-[0.06em] transition cursor-pointer">
+                T<sub>w</sub> Const
+              </button>
+              <button type="button" data-thermal-bc="const-flux" data-cursor-label="QW" class="border px-2 py-1.5 font-mono text-[10px] tracking-[0.06em] transition cursor-pointer">
+                q<sub>w</sub> Const
+              </button>
+            </div>
+            <span class="mt-1.5 font-mono text-[9px] text-[var(--fg-muted)]">
+              Pohlhausen / Tridiagonal
+            </span>
+          </div>
         </div>
       </div>
 
-      <!-- MODE 2: REAL FLIGHT CONDITIONS (ISA ATMOSPHERE) -->
-      <div id="deck-flight" class="hidden">
-        <!-- Live Computed ISA Atmosphere Telemetry Banner -->
+      <!-- ===================================================================
+           CARD 02: REAL AIRCRAFT & ISA ATMOSPHERE MINI-SIMULATOR
+           =================================================================== -->
+      <div id="deck-flight" class="sim-card-face hidden">
+        <!-- Aircraft Flight Presets -->
+        <div
+          id="presets-flight"
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/40 px-5 py-2.5 sm:px-7"
+          role="group"
+          aria-label="Aircraft flight presets"
+        >
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 font-mono text-[10px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">Aircraft:</span>
+            <button type="button" data-flight-preset="cruise" data-cursor-label="A320" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              A320 FL350
+            </button>
+            <button type="button" data-flight-preset="climb" data-cursor-label="CLIMB" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              Climb FL180
+            </button>
+            <button type="button" data-flight-preset="approach" data-cursor-label="APP" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              Approach SL
+            </button>
+            <button type="button" data-flight-preset="hotday" data-cursor-label="HOT" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              Hot (+35&deg;C)
+            </button>
+            <button type="button" data-flight-preset="highalt" data-cursor-label="FL410" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              Jet FL410
+            </button>
+            <button type="button" data-flight-preset="uav" data-cursor-label="UAV" class="border px-2.5 py-1 font-display text-[10px] uppercase tracking-[0.14em] transition cursor-pointer">
+              UAV (28 <span class="normal-case">m/s</span>)
+            </button>
+          </div>
+          <span class="hidden font-mono text-[10px] text-[#c85a2b] dark:text-[#e88d55] lg:inline">
+            ICAO ISA + Pitot (P &rarr; V<sub>TAS</sub>)
+          </span>
+        </div>
+
+        <!-- Live Computed ISA Atmosphere & Pitot Telemetry Banner -->
         <div class="grid grid-cols-2 gap-px border-b border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">OAT (ISA + &Delta;T)</div>
-            <div id="isa-oat" class="mt-0.5 font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">&minus;54.5 &deg;C</div>
-          </div>
-          <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">Static Pressure P</div>
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Static Press. <span class="normal-case">P(h)</span></div>
             <div id="isa-pressure" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">238.4 hPa</div>
+            <div id="isa-pratio" class="font-mono text-[9px] text-[var(--fg-muted)]">0.235 P<sub>0</sub></div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">Air Density &rho;</div>
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Density <span class="normal-case">&rho;(h,T)</span></div>
             <div id="isa-rho" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">0.380 kg/m&sup3;</div>
+            <div id="isa-sigma" class="font-mono text-[9px] text-[var(--fg-muted)]">&sigma; = 0.310</div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">Mach Number</div>
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[#c85a2b] dark:text-[#e88d55]">Pitot &rarr; <span class="normal-case">V<sub>TAS</sub></span></div>
+            <div id="isa-tas" class="mt-0.5 font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">230.0 m/s</div>
+            <div id="isa-cas-sub" class="font-mono text-[9px] text-[var(--fg-muted)]">IAS 136 m/s &middot; 447 kt</div>
+          </div>
+          <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Sound <span class="normal-case">a</span> &middot; Mach</div>
             <div id="isa-mach" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">M 0.78</div>
+            <div id="isa-sound" class="font-mono text-[9px] text-[var(--fg-muted)]">a = 296.5 m/s</div>
           </div>
           <div data-deck-item class="bg-[var(--bg)]/85 px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">Viscosity &nu; (Suth.)</div>
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Viscosity <span class="normal-case">&nu;</span> (Suth.)</div>
             <div id="isa-nu" class="mt-0.5 font-mono text-xs font-semibold text-[var(--fg)]">3.79&times;10<sup>&minus;5</sup></div>
+            <div id="isa-pr-air" class="font-mono text-[9px] text-[var(--fg-muted)]">Pr = 0.728</div>
           </div>
           <div data-deck-item class="orano-hatch bg-[var(--bg-subtle)] px-4 py-2.5">
-            <div class="font-mono text-[9px] uppercase tracking-[0.15em] text-[var(--fg-muted)]">Computed Re<sub>L</sub></div>
+            <div class="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Computed <span class="normal-case">Re<sub>L</sub></span></div>
             <div id="isa-re" class="mt-0.5 font-display text-sm font-medium tracking-[0.06em] text-[var(--fg)]">1.70&times;10<sup>7</sup></div>
+            <div id="isa-taw" class="font-mono text-[9px] text-[var(--fg-muted)]">T<sub>aw</sub> = &minus;30.5 &deg;C</div>
           </div>
         </div>
 
-        <!-- Flight Variable Sliders -->
+        <!-- Real Flight & ISA Atmosphere Sliders -->
         <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-7 lg:grid-cols-5">
-          <!-- Altitude -->
+          <!-- 1. Flight Altitude h -->
           <div data-deck-item class="flex flex-col justify-between">
             <div class="flex items-baseline justify-between gap-2">
-              <label for="slider-alt" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-                Altitude (h)
+              <label for="slider-alt" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Altitude (<span class="normal-case">h</span>)
               </label>
-              <span id="val-alt" class="font-mono text-xs font-semibold text-[var(--fg)]">10,700 m &middot; FL350</span>
+              <span id="val-alt" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">10.7 km &middot; FL351</span>
             </div>
-            <input id="slider-alt" type="range" min="0" max="13000" step="100" value="10700" class="sim-slider mt-3 w-full" />
+            <input id="slider-alt" type="range" min="0" max="14000" step="100" value="10700" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
               <span>0 m (SL)</span>
-              <span>13,000 m (FL426)</span>
+              <span id="sub-alt-isa">ISA: &minus;54.5 &deg;C</span>
+              <span>14 km</span>
             </div>
           </div>
 
-          <!-- True Airspeed -->
+          <!-- 2. Direct Temperature at Altitude (OAT °C) + ISA Snap Button -->
           <div data-deck-item class="flex flex-col justify-between">
-            <div class="flex items-baseline justify-between gap-2">
-              <label for="slider-tas" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-                Airspeed (U<sub>&infin;</sub>)
+            <div class="flex items-center justify-between gap-1.5">
+              <label for="slider-oat" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Temp (OAT)
               </label>
-              <span id="val-tas" class="font-mono text-xs font-semibold text-[var(--fg)]">230 m/s &middot; 447 kt</span>
+              <div class="flex items-center gap-1.5 whitespace-nowrap">
+                <span id="val-oat" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">&minus;54.5 &deg;C</span>
+                <button
+                  type="button"
+                  id="btn-reset-isa-temp"
+                  title="Snap temperature to standard ISA at current altitude"
+                  class="border border-[var(--border)] px-1.5 py-0.5 font-mono text-[8px] uppercase tracking-[0.1em] text-[var(--fg-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] cursor-pointer"
+                >
+                  =ISA
+                </button>
+              </div>
             </div>
-            <input id="slider-tas" type="range" min="15" max="260" step="1" value="230" class="sim-slider mt-3 w-full" />
+            <input id="slider-oat" type="range" min="-75" max="45" step="0.5" value="-54.5" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-              <span>15 m/s</span>
-              <span>260 m/s</span>
+              <span>&minus;75 &deg;C</span>
+              <span id="val-isadev" class="text-[#c85a2b] dark:text-[#e88d55]">ISA +0.0 &deg;C</span>
+              <span>+45 &deg;C</span>
             </div>
           </div>
 
-          <!-- ISA Deviation (OAT) -->
+          <!-- 3. Airspeed (m/s) with Pressure-Coupled Mode [IAS (P) | TAS] -->
           <div data-deck-item class="flex flex-col justify-between">
-            <div class="flex items-baseline justify-between gap-2">
-              <label for="slider-isadev" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-                OAT Offset (&Delta;ISA)
+            <div class="flex items-center justify-between gap-1.5">
+              <label for="slider-speed" id="lbl-speed-slider" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Pitot IAS
               </label>
-              <span id="val-isadev" class="font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">ISA +0 &deg;C</span>
+              <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="group" aria-label="Airspeed input mode">
+                <button
+                  type="button"
+                  data-speed-mode="cas"
+                  class="px-1.5 py-0.5 font-mono text-[9px] tracking-[0.06em] transition cursor-pointer"
+                  title="Set Pitot-static calibrated speed (m/s) — computes real TAS from pressure at altitude"
+                >
+                  IAS(P)
+                </button>
+                <button
+                  type="button"
+                  data-speed-mode="tas"
+                  class="px-1.5 py-0.5 font-mono text-[9px] tracking-[0.06em] transition cursor-pointer"
+                  title="Set True Airspeed U∞ directly in m/s"
+                >
+                  TAS
+                </button>
+              </div>
             </div>
-            <input id="slider-isadev" type="range" min="-20" max="25" step="1" value="0" class="sim-slider mt-3 w-full" />
-            <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-              <span>ISA &minus;20&deg;C</span>
-              <span>ISA +25&deg;C</span>
+            <input id="slider-speed" type="range" min="15" max="185" step="1" value="136" class="sim-slider mt-3 w-full" />
+            <div class="mt-1.5 flex items-baseline justify-between font-mono text-[9px] text-[var(--fg-muted)]">
+              <span id="val-speed-primary" class="font-semibold text-[var(--fg)]">136 m/s IAS</span>
+              <span id="val-speed-derived" class="text-[#c85a2b] dark:text-[#e88d55]">&rarr; 230 m/s TAS</span>
             </div>
           </div>
 
-          <!-- Chord / Surface Length -->
+          <!-- 4. Wing Chord / Surface Length L -->
           <div data-deck-item class="flex flex-col justify-between">
             <div class="flex items-baseline justify-between gap-2">
-              <label for="slider-chord" class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
-                Chord / Length (L)
+              <label for="slider-chord" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                Wing Chord (<span class="normal-case">L</span>)
               </label>
-              <span id="val-chord" class="font-mono text-xs font-semibold text-[var(--fg)]">2.8 m</span>
+              <span id="val-chord" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">2.8 m</span>
             </div>
             <input id="slider-chord" type="range" min="0.2" max="6.0" step="0.1" value="2.8" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
@@ -361,52 +464,52 @@ const { notebookUrl } = Astro.props;
             </div>
           </div>
 
-          <!-- Thermal Wall Boundary Condition (Synced with Mode 1) -->
+          <!-- 5. Thermal Wall Boundary Condition -->
           <div data-deck-item class="flex flex-col justify-between sm:col-span-2 lg:col-span-1">
-            <span class="font-display text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--fg)]">
+            <span class="font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
               Thermal Wall BC
             </span>
             <div class="mt-2.5 grid grid-cols-2 gap-1.5">
-              <button type="button" data-thermal-bc="isothermal" data-cursor-label="TW" class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer">
+              <button type="button" data-thermal-bc="isothermal" data-cursor-label="TW" class="border px-2 py-1.5 font-mono text-[10px] tracking-[0.06em] transition cursor-pointer">
                 T<sub>w</sub> Const
               </button>
-              <button type="button" data-thermal-bc="const-flux" data-cursor-label="QW" class="border px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] transition cursor-pointer">
+              <button type="button" data-thermal-bc="const-flux" data-cursor-label="QW" class="border px-2 py-1.5 font-mono text-[10px] tracking-[0.06em] transition cursor-pointer">
                 q<sub>w</sub> Const
               </button>
             </div>
             <span class="mt-1.5 font-mono text-[9px] text-[var(--fg-muted)]">
-              Dry Air Pr(OAT) &middot; ISA
+              Pitot q<sub>c</sub> = <span id="val-qc-mini">11.9 kPa</span>
             </span>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Live Engineering Telemetry Output Strip -->
+    <!-- Live Engineering Telemetry Output Strip (Adapts between Dimensionless & Real Aircraft Physical Data) -->
     <div class="grid grid-cols-2 gap-px bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div id="lbl-delta99" class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">&delta;<sub>99</sub> (L = 1.0 m)</div>
-        <div id="out-delta99" class="mt-1 font-display text-base font-medium text-[var(--fg)]">6.15 mm</div>
+        <div id="lbl-out-1" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]"><span class="normal-case">&delta;<sub>99</sub> (L = 1.0 m)</span></div>
+        <div id="out-val-1" class="mt-1 font-display text-base font-medium text-[var(--fg)]">6.15 mm</div>
       </div>
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div id="lbl-deltat99" class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">&delta;<sub>T,99</sub> (L = 1.0 m)</div>
-        <div id="out-deltat99" class="mt-1 font-display text-base font-medium text-[#c85a2b] dark:text-[#e88d55]">7.02 mm</div>
+        <div id="lbl-out-2" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]"><span class="normal-case">&delta;<sub>T,99</sub> (L = 1.0 m)</span></div>
+        <div id="out-val-2" class="mt-1 font-display text-base font-medium text-[#c85a2b] dark:text-[#e88d55]">7.02 mm</div>
       </div>
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Ratio &delta;<sub>T</sub> / &delta;</div>
-        <div id="out-ratio" class="mt-1 font-display text-base font-medium text-[var(--fg)]">1.14&times;</div>
+        <div id="lbl-out-3" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Ratio <span class="normal-case">&delta;<sub>T</sub> / &delta;</span></div>
+        <div id="out-val-3" class="mt-1 font-display text-base font-medium text-[var(--fg)]">1.14&times;</div>
       </div>
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Wall Shear f&apos;&apos;(0)</div>
-        <div id="out-fpp0" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.4696</div>
+        <div id="lbl-out-4" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Wall Shear <span class="normal-case">f&apos;&apos;(0)</span></div>
+        <div id="out-val-4" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.4696</div>
       </div>
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Shape Factor H</div>
-        <div id="out-h" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">2.59</div>
+        <div id="lbl-out-5" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Shape Factor <span class="normal-case">H</span></div>
+        <div id="out-val-5" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">2.59</div>
       </div>
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
-        <div class="font-sans text-[10px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Two-Sided C<sub>d</sub></div>
-        <div id="out-cd" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.00333</div>
+        <div id="lbl-out-6" class="font-sans text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Two-Sided <span class="normal-case">C<sub>d</sub></span></div>
+        <div id="out-val-6" class="mt-1 font-mono text-sm font-semibold text-[var(--fg)]">0.00333</div>
       </div>
     </div>
 

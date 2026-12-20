@@ -620,6 +620,43 @@ html.dark .page-transition-curtain {
   transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
+.sim-slider::-moz-range-thumb:hover {
+  transform: scale(1.2);
+  background: var(--palette-steel);
+}
+
+/* Dual-Card 3D Perspective Stage for Simulator Decks */
+.sim-card-stage {
+  perspective: 1100px;
+}
+
+.sim-card-face {
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+@keyframes sim-dot-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.sim-flip-dot {
+  animation: sim-dot-pulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-flip-dot {
+    animation: none;
+  }
+}
+
 /* =========================================================================
    Scientific Prose, KaTeX, Tables & Code Blocks (Theme-Synced)
    ========================================================================= */
