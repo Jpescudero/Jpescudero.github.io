@@ -477,7 +477,8 @@ export function mountAirfoilLab() {
       set('af-wt-q', `${fs.dynamicPressureKpa.toFixed(2)} kPa`);
       set('af-wt-m', `M ${fs.mach.toFixed(2)}`);
       set('af-wt-re', fmtSci(flow.Re));
-      set('af-val-alt', fs.altitudeM >= 1000 ? `${(fs.altitudeM / 1000).toFixed(1)} km · ${fs.flightLevel}` : `${fs.altitudeM} m · SL`);
+      const altFt = Math.round(fs.altitudeM / 0.3048);
+      set('af-val-alt', `${altFt.toLocaleString('en-US')} ft · ${fs.flightLevel}`);
       set('af-val-oat', `${fs.oatC >= 0 ? '+' : '−'}${Math.abs(fs.oatC).toFixed(1)} °C`);
       set('af-val-isa-speed', `${fs.airspeedMs.toFixed(1)} m/s TAS`);
       set('af-val-isa-chord', `${fs.chordLengthM.toFixed(2)} m`);
@@ -607,7 +608,7 @@ export function mountAirfoilLab() {
     setVal('af-slider-wt-c', state.tunnel.chordLengthM.toFixed(2));
     setVal('af-slider-wt-t', String(state.tunnel.tempC));
     setVal('af-slider-wt-p', String(Math.round(state.tunnel.pressurePa / 100)));
-    setVal('af-slider-alt', String(state.flight.altitudeM));
+    setVal('af-slider-alt', String(Math.round(state.flight.altitudeM / 0.3048)));
     setVal('af-slider-oat', state.flight.oatC.toFixed(1));
     setVal('af-slider-isa-speed', String(Math.round(state.flight.speedMode === 'cas' ? state.flight.casMs : state.flight.tasMs)));
     setVal('af-slider-isa-chord', state.flight.chordLengthM.toFixed(2));
@@ -1151,8 +1152,9 @@ export function mountAirfoilLab() {
   bindWt('af-slider-alt', (v) => {
     const prevIsa = getISAStandardAtAltitude(state.flight.altitudeM).isaTempC;
     const dIsa = state.flight.oatC - prevIsa;
-    state.flight.altitudeM = v;
-    const nextIsa = getISAStandardAtAltitude(v).isaTempC;
+    const nextAltM = v * 0.3048;
+    state.flight.altitudeM = nextAltM;
+    const nextIsa = getISAStandardAtAltitude(nextAltM).isaTempC;
     state.flight.oatC = Math.max(-75, Math.min(45, Math.round((nextIsa + dIsa) * 2) / 2));
   });
   bindWt('af-slider-oat', (v) => { state.flight.oatC = v; });

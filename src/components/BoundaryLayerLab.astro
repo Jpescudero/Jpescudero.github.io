@@ -381,13 +381,13 @@ const { notebookUrl } = Astro.props;
               <label for="slider-alt" class="whitespace-nowrap font-display text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
                 Altitude (<span class="normal-case">h</span>)
               </label>
-              <span id="val-alt" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">0 m &middot; SL</span>
+              <span id="val-alt" class="whitespace-nowrap font-mono text-xs font-semibold text-[var(--fg)]">0 ft &middot; SL</span>
             </div>
-            <input id="slider-alt" type="range" min="0" max="14000" step="100" value="0" class="sim-slider mt-3 w-full" />
+            <input id="slider-alt" type="range" min="0" max="46000" step="500" value="0" class="sim-slider mt-3 w-full" />
             <div class="mt-1.5 flex justify-between font-mono text-[9px] text-[var(--fg-muted)]">
-              <span>0 m (SL)</span>
+              <span>0 ft (SL)</span>
               <span id="sub-alt-isa">ISA: +15.0 &deg;C</span>
-              <span>14 km</span>
+              <span>46,000 ft</span>
             </div>
           </div>
 

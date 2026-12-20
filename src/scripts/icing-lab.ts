@@ -121,7 +121,7 @@ function initIcingLab() {
     alphaEl.value = String(inputs.alpha_deg);
     chordEl.value = String(inputs.chord_m);
     velEl.value = String(inputs.v_inf_m_s);
-    altEl.value = String(inputs.altitude_m);
+    altEl.value = String(Math.round(inputs.altitude_m / 0.3048));
     oatEl.value = String(inputs.oat_c);
     lwcEl.value = String(inputs.lwc_g_m3);
     mvdEl.value = String(inputs.mvd_um);
@@ -131,7 +131,7 @@ function initIcingLab() {
     valAlpha.textContent = `${inputs.alpha_deg.toFixed(1)}°`;
     valChord.textContent = `${inputs.chord_m.toFixed(3)} m`;
     valVel.textContent = `${inputs.v_inf_m_s.toFixed(0)} m/s`;
-    valAlt.textContent = `${inputs.altitude_m.toFixed(0)} m`;
+    valAlt.textContent = `${Math.round(inputs.altitude_m / 0.3048).toLocaleString('en-US')} ft`;
     valOat.textContent = `${inputs.oat_c < 0 ? '−' : ''}${Math.abs(inputs.oat_c).toFixed(1)} °C`;
     valLwc.textContent = `${inputs.lwc_g_m3.toFixed(2)} g/m³`;
     valMvd.textContent = `${inputs.mvd_um.toFixed(0)} µm`;
@@ -356,7 +356,7 @@ function initIcingLab() {
   bindSlider(alphaEl, (v) => (inputs.alpha_deg = v));
   bindSlider(chordEl, (v) => (inputs.chord_m = v));
   bindSlider(velEl, (v) => (inputs.v_inf_m_s = v));
-  bindSlider(altEl, (v) => (inputs.altitude_m = v));
+  bindSlider(altEl, (v) => (inputs.altitude_m = v * 0.3048));
   bindSlider(oatEl, (v) => (inputs.oat_c = v));
   bindSlider(lwcEl, (v) => (inputs.lwc_g_m3 = v));
   bindSlider(mvdEl, (v) => (inputs.mvd_um = v));

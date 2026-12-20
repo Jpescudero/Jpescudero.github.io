@@ -537,7 +537,8 @@ export function mountBoundaryLayerLab() {
     // Card 02: Real Flight & ISA Atmosphere controls (capped at Mach <= 0.30)
     const { maxTas, maxCas } = clampFlightToIncompressible();
     flightState = computeISAFlightState(state.flight);
-    altSlider.value = String(state.flight.altitudeM);
+    const altFt = Math.round(state.flight.altitudeM / 0.3048);
+    altSlider.value = String(altFt);
     oatSlider.value = state.flight.oatC.toFixed(1);
     chordSlider.value = state.flight.chordLengthM.toFixed(1);
 
@@ -556,10 +557,8 @@ export function mountBoundaryLayerLab() {
       valSpeedDerived.textContent = `→ ${flightState.casMs.toFixed(1)} m/s IAS`;
     }
 
-    valAlt.textContent =
-      state.flight.altitudeM >= 1000
-        ? `${(state.flight.altitudeM / 1000).toFixed(1)} km · ${flightState.flightLevel}`
-        : `${state.flight.altitudeM} m · ${flightState.flightLevel}`;
+    const altFtDisplay = Math.round(state.flight.altitudeM / 0.3048);
+    valAlt.textContent = `${altFtDisplay.toLocaleString('en-US')} ft · ${flightState.flightLevel}`;
     subAltIsa.textContent = `ISA: ${formatSignedTemp(flightState.isaTempC, 1)}`;
     valOat.textContent = formatSignedTemp(flightState.oatC, 1);
     valIsaDev.textContent = `ΔISA ${formatSignedTemp(flightState.isaDevC, 1)}`;
@@ -1504,7 +1503,7 @@ export function mountBoundaryLayerLab() {
     // Preserve the user's current ΔISA offset smoothly when changing altitude!
     const prevIsa = getISAStandardAtAltitude(state.flight.altitudeM).isaTempC;
     const currentDeltaIsa = state.flight.oatC - prevIsa;
-    const nextAlt = parseFloat(altSlider.value);
+    const nextAlt = parseFloat(altSlider.value) * 0.3048;
     const nextIsa = getISAStandardAtAltitude(nextAlt).isaTempC;
 
     state.flight.altitudeM = nextAlt;

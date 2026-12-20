@@ -244,9 +244,9 @@ const { notebookUrl } = Astro.props;
           <div>
             <div class="flex justify-between font-mono text-[10px]">
               <label for="ic-alt" class="uppercase tracking-[0.1em] text-[var(--fg-muted)]">Altitude h</label>
-              <span id="ic-val-alt" class="font-semibold text-[var(--fg)]">0 m</span>
+              <span id="ic-val-alt" class="font-semibold text-[var(--fg)]">0 ft</span>
             </div>
-            <input id="ic-alt" type="range" min="0" max="9000" step="250" value="0" class="mt-1.5 w-full accent-[#3e5c76] dark:accent-[#748cab]" />
+            <input id="ic-alt" type="range" min="0" max="30000" step="500" value="0" class="mt-1.5 w-full accent-[#3e5c76] dark:accent-[#748cab]" />
           </div>
 
           <div class="sm:col-span-2">
