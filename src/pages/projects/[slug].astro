@@ -3,6 +3,7 @@ import { getCollection, render } from 'astro:content';
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import BoundaryLayerLab from '@/components/BoundaryLayerLab.astro';
 import AirfoilLab from '@/components/AirfoilLab.astro';
+import IcingLab from '@/components/IcingLab.astro';
 import InteractiveLabSlot from '@/components/InteractiveLabSlot.astro';
 import StatusBadge from '@/components/StatusBadge.astro';
 import { SITE } from '@/config/site';
@@ -24,7 +25,9 @@ const isLiveFlatPlateLab =
   data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'flat-plate-boundary-layer';
 const isLiveAirfoilLab =
   data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'airfoil-boundary-layer';
-const hasCustomLiveLab = isLiveFlatPlateLab || isLiveAirfoilLab;
+const isLiveIcingLab =
+  data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'airfoil-icing';
+const hasCustomLiveLab = isLiveFlatPlateLab || isLiveAirfoilLab || isLiveIcingLab;
 
 const formattedDate = data.date.toLocaleDateString('en-US', {
   year: 'numeric',
@@ -112,6 +115,8 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
         <BoundaryLayerLab notebookUrl={data.notebookUrl} />
       ) : isLiveAirfoilLab ? (
         <AirfoilLab notebookUrl={data.notebookUrl} />
+      ) : isLiveIcingLab ? (
+        <IcingLab notebookUrl={data.notebookUrl} />
       ) : (
         <figure class="figure-frame my-10" data-reveal>
           <img
