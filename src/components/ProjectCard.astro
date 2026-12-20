@@ -3,134 +3,150 @@ import type { CollectionEntry } from 'astro:content';
 
 interface Props {
   project: CollectionEntry<'projects'>;
+  index?: number;
 }
 
-const { project } = Astro.props;
+const { project, index = 0 } = Astro.props;
 const { data } = project;
 const slug = project.id.replace(/\.(md|mdx)$/, '');
-
-const statusStyles = {
-  completed:
-    'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  active:
-    'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  'in-progress':
-    'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-};
+const indexStr = String(index + 1).padStart(2, '0');
 ---
 
 <article
   data-project-card
+  data-reveal-item
   data-tags={data.tags.map((t) => t.toLowerCase()).join(',')}
-  class="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs transition duration-200 hover:-translate-y-0.5 hover:border-sky-500/50 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-sky-400/40"
+  class="editorial-card corner-brackets group flex flex-col overflow-hidden"
 >
-  <!-- Cover Figure -->
-  <a href={`/projects/${slug}`} class="relative block overflow-hidden border-b border-slate-200/80 bg-white dark:border-slate-800">
-    <div class="aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-950">
-      <img
-        src={data.coverImage}
-        alt={data.coverAlt}
-        loading="lazy"
-        class="h-full w-full object-contain bg-white p-3 transition duration-300 group-hover:scale-[1.02]"
-      />
-    </div>
-    <div class="absolute top-3 left-3 flex flex-wrap items-center gap-2">
-      <span class="rounded-md border border-slate-300/80 bg-white/95 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 backdrop-blur-xs dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200">
-        {data.domain}
+  <div class="grid lg:grid-cols-[1.08fr_1fr]">
+    <!-- Cover Figure -->
+    <a
+      href={`/projects/${slug}`}
+      data-cursor="card"
+      data-cursor-label="INSPECT"
+      class="relative flex items-center justify-center overflow-hidden border-b border-[var(--border)] bg-[var(--bg-subtle)] p-4 sm:p-5 lg:border-r lg:border-b-0"
+    >
+      <div class="aspect-[16/10] w-full overflow-hidden border border-[var(--border)] bg-white">
+        <img
+          src={data.coverImage}
+          alt={data.coverAlt}
+          loading="lazy"
+          class="h-full w-full object-contain bg-white p-3 transition-transform duration-500 ease-out group-hover:scale-[1.03] dark:brightness-[0.95]"
+        />
+      </div>
+
+      <!-- Technical Corner HUD Overlays -->
+      <div class="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-2">
+        <span class="border border-[var(--palette-ink)]/20 bg-[var(--palette-cream)]/95 px-2.5 py-0.5 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--palette-ink)] backdrop-blur-xs">
+          {data.domain}
+        </span>
+        <span class="border border-[var(--palette-steel)]/40 bg-[var(--palette-navy)]/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.15em] text-[var(--palette-cream)] backdrop-blur-xs">
+          {data.status}
+        </span>
+      </div>
+
+      <span class="absolute right-3.5 bottom-3.5 border border-[var(--palette-ink)]/15 bg-[var(--palette-cream)]/90 px-2 py-0.5 font-mono text-[10px] tracking-[0.15em] text-[var(--palette-ink)]">
+        CASE // {indexStr}
       </span>
-      <span
-        class:list={[
-          'rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium capitalize backdrop-blur-xs',
-          statusStyles[data.status],
-        ]}
-      >
-        {data.status}
-      </span>
-    </div>
-  </a>
+    </a>
 
-  <!-- Card Body -->
-  <div class="flex flex-1 flex-col p-6">
-    <div class="flex items-start justify-between gap-4">
-      <h3 class="text-lg font-semibold tracking-tight text-slate-900 transition group-hover:text-sky-600 dark:text-slate-100 dark:group-hover:text-sky-400">
-        <a href={`/projects/${slug}`} class="focus:outline-none">
-          {data.title}
-        </a>
-      </h3>
-    </div>
-
-    {
-      data.subtitle && (
-        <p class="mt-1 font-mono text-xs text-slate-500 dark:text-slate-400">
-          {data.subtitle}
-        </p>
-      )
-    }
-
-    <p class="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-      {data.summary}
-    </p>
-
-    <!-- Key Metrics -->
-    {
-      data.metrics.length > 0 && (
-        <dl class="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-          {data.metrics.slice(0, 3).map((metric) => (
-            <div class="rounded-lg border border-slate-200/80 bg-slate-50/80 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
-              <dt class="text-[11px] text-slate-500 dark:text-slate-400">{metric.label}</dt>
-              <dd class="mt-0.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
-                {metric.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )
-    }
-
-    <!-- Tags -->
-    <div class="mt-5 flex flex-wrap gap-1.5">
-      {
-        data.tags.map((tag) => (
-          <span class="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
-            {tag}
-          </span>
-        ))
-      }
-    </div>
-
-    <!-- Footer Actions -->
-    <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 dark:border-slate-800">
-      <a
-        href={`/projects/${slug}`}
-        class="inline-flex items-center gap-1.5 text-sm font-medium text-sky-600 transition hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
-      >
-        Read case study
-        <svg class="h-4 w-4 transition group-hover:translate-x-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
-      </a>
-
-      <div class="flex items-center gap-3 text-xs font-medium text-slate-500 dark:text-slate-400">
-        {
-          data.interactiveLab && (
-            <span class="inline-flex items-center gap-1 font-mono text-[11px] text-sky-700 dark:text-sky-300">
-              <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-              {data.interactiveLab.phase === 'live' ? 'Interactive Lab' : 'Phase 2 Lab Ready'}
-            </span>
-          )
-        }
-        {
-          data.repoUrl && (
-            <a
-              href={data.repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="transition hover:text-slate-900 dark:hover:text-slate-100"
-            >
-              GitHub &nearr;
+    <!-- Card Body -->
+    <div class="relative z-10 flex flex-1 flex-col justify-between p-6 sm:p-8">
+      <div>
+        <div class="flex items-start justify-between gap-4">
+          <h3 class="font-display text-xl font-normal uppercase tracking-[0.08em] text-[var(--fg)] transition-colors group-hover:text-[var(--fg-muted)] sm:text-2xl">
+            <a href={`/projects/${slug}`} data-cursor-label="OPEN" class="focus:outline-none">
+              {data.title}
             </a>
+          </h3>
+          <span class="orano-index-box shrink-0">{indexStr}</span>
+        </div>
+
+        {
+          data.subtitle && (
+            <p class="mt-2 font-mono text-xs tracking-[0.06em] text-[var(--fg-muted)]">
+              {data.subtitle}
+            </p>
           )
         }
+
+        <p class="mt-4 text-sm leading-relaxed text-[var(--fg-secondary)]">
+          {data.summary}
+        </p>
+
+        <!-- Key Metrics (Orano Hatched Technical Strip) -->
+        {
+          data.metrics.length > 0 && (
+            <dl class="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {data.metrics.slice(0, 3).map((metric) => (
+                <div class="orano-hatch border border-[var(--border)] bg-[var(--bg)]/60 px-3 py-2.5">
+                  <dt class="font-sans text-[10px] leading-snug uppercase tracking-[0.11em] text-[var(--fg-muted)] [text-wrap:balance]">
+                    {metric.label}
+                  </dt>
+                  <dd class="mt-1 font-display text-sm font-medium tracking-[0.06em] text-[var(--fg)]">
+                    {metric.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )
+        }
+
+        <!-- Tags -->
+        <div class="mt-5 flex flex-wrap gap-1.5">
+          {
+            data.tags.map((tag) => (
+              <span class="border border-[var(--border)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[var(--fg-secondary)]">
+                {tag}
+              </span>
+            ))
+          }
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+        <a
+          href={`/projects/${slug}`}
+          data-cursor-label="READ"
+          class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
+        >
+          <span>Read Case Study</span>
+          <svg
+            class="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-1"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
+          </svg>
+        </a>
+
+        <div class="flex items-center gap-4 font-mono text-[11px] text-[var(--fg-muted)]">
+          {
+            data.interactiveLab && (
+              <span class="inline-flex items-center gap-1.5 uppercase tracking-[0.12em]">
+                <span class="h-1.5 w-1.5 bg-[var(--accent-strong)]"></span>
+                {data.interactiveLab.phase === 'live' ? 'Live Lab' : 'Lab Ready'}
+              </span>
+            )
+          }
+          {
+            data.repoUrl && (
+              <a
+                href={data.repoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-cursor-label="CODE"
+                class="uppercase tracking-[0.12em] transition-colors hover:text-[var(--fg)]"
+              >
+                GitHub &nearr;
+              </a>
+            )
+          }
+        </div>
       </div>
     </div>
   </div>

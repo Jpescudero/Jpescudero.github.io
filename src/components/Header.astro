@@ -10,60 +10,71 @@ function isActive(href: string): boolean {
 }
 ---
 
-<header class="sticky top-0 z-40 border-b border-slate-200/80 bg-slate-50/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b1018]/85">
-  <div class="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6 lg:px-8">
-    <!-- Brand -->
-    <a
-      href="/"
-      class="group inline-flex items-center gap-2.5 font-mono text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-100"
-    >
-      <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300/80 bg-white text-sky-600 shadow-2xs transition group-hover:border-sky-500/60 dark:border-slate-700 dark:bg-slate-900 dark:text-sky-400">
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
-          <path d="M3 19h18" stroke-opacity="0.35" stroke-linecap="round"></path>
-          <path d="M5 19C6.5 11.5 10 7 20 5" stroke-linecap="round"></path>
-          <circle cx="20" cy="5" r="1.5" fill="currentColor" stroke="none"></circle>
-        </svg>
-      </span>
-      <span class="flex flex-col leading-none">
-        <span>{SITE.handle}</span>
-        <span class="mt-0.5 text-[10px] font-normal text-slate-500 dark:text-slate-400">
-          aerospace &middot; cfd
-        </span>
-      </span>
-    </a>
-
-    <!-- Desktop Navigation -->
-    <nav aria-label="Primary" class="hidden items-center gap-1 sm:flex">
+<header
+  transition:name="site-header"
+  class="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg-header)] backdrop-blur-md transition-colors duration-300"
+>
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-10">
+    <!-- Desktop Primary Navigation (No Logo on Top-Left) -->
+    <nav aria-label="Primary" class="hidden items-center gap-7 sm:flex">
       {
-        SITE.nav.map((item) => {
+        SITE.nav.map((item, idx) => {
           const active = isActive(item.href);
+          const indexLabel = String(idx + 1).padStart(2, '0');
           return (
             <a
               href={item.href}
               aria-current={active ? 'page' : undefined}
+              data-cursor-label="GO"
               class:list={[
-                'rounded-lg px-3 py-1.5 text-sm font-medium transition',
+                'group relative inline-flex items-center gap-2 py-2 font-display text-xs uppercase tracking-[0.22em] transition-colors duration-300',
                 active
-                  ? 'bg-slate-200/75 text-slate-950 dark:bg-slate-800/90 dark:text-white'
-                  : 'text-slate-600 hover:bg-slate-200/45 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/50 dark:hover:text-slate-100',
+                  ? 'font-medium text-[var(--fg)]'
+                  : 'font-light text-[var(--fg-muted)] hover:text-[var(--fg)]',
               ]}
             >
-              {item.label}
+              <span class="font-mono text-[10px] opacity-60 transition-opacity group-hover:opacity-100">
+                {indexLabel}
+              </span>
+              <span>{item.label}</span>
+              <span
+                class:list={[
+                  'absolute right-0 bottom-0 left-0 h-[1.5px] bg-[var(--accent-strong)] transition-transform duration-300 origin-left',
+                  active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-100',
+                ]}
+              />
             </a>
           );
         })
       }
     </nav>
 
-    <!-- Actions -->
-    <div class="flex items-center gap-2">
+    <!-- Mobile Menu Trigger (Left on small screens so nav stays intuitive without a logo) -->
+    <button
+      type="button"
+      id="mobile-menu-btn"
+      aria-label="Toggle navigation menu"
+      aria-expanded="false"
+      class="inline-flex h-9 items-center gap-2 border border-[var(--border)] bg-[var(--bg-elevated)] px-3 font-display text-[11px] uppercase tracking-[0.2em] text-[var(--fg)] transition hover:border-[var(--border-strong)] sm:hidden cursor-pointer"
+    >
+      <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path d="M3 7h18M3 12h18M3 17h12" stroke-linecap="square"></path>
+      </svg>
+      <span>Menu</span>
+    </button>
+
+    <!-- Right Controls: GitHub & Light/Dark Theme Switcher -->
+    <div class="flex items-center gap-2.5">
       <a
         href={SITE.links.github}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="GitHub profile"
         title="GitHub"
-        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+        data-magnetic
+        data-magnetic-strength="0.2"
+        data-cursor-label="GITHUB"
+        class="inline-flex h-9 w-9 items-center justify-center border border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--fg-muted)] transition-colors duration-250 hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
       >
         <svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path
@@ -75,44 +86,33 @@ function isActive(href: string): boolean {
       </a>
 
       <ThemeToggle />
-
-      <!-- Mobile menu toggle -->
-      <button
-        type="button"
-        id="mobile-menu-btn"
-        aria-label="Toggle navigation menu"
-        aria-expanded="false"
-        class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:hidden dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
-      >
-        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <path d="M4 6h16M4 12h16M4 18h16"></path>
-        </svg>
-      </button>
     </div>
   </div>
 
-  <!-- Mobile Navigation -->
+  <!-- Mobile Navigation Drawer -->
   <nav
     id="mobile-menu"
     aria-label="Mobile navigation"
-    class="hidden border-t border-slate-200/80 bg-slate-50 px-4 py-3 sm:hidden dark:border-slate-800/80 dark:bg-[#0b1018]"
+    class="hidden border-t border-[var(--border)] bg-[var(--bg)] px-4 py-4 sm:hidden"
   >
     <div class="flex flex-col gap-1">
       {
-        SITE.nav.map((item) => {
+        SITE.nav.map((item, idx) => {
           const active = isActive(item.href);
+          const indexLabel = String(idx + 1).padStart(2, '0');
           return (
             <a
               href={item.href}
               aria-current={active ? 'page' : undefined}
               class:list={[
-                'rounded-lg px-3 py-2 text-sm font-medium transition',
+                'flex items-center justify-between border-b border-[var(--border)] py-3 font-display text-xs uppercase tracking-[0.22em] transition-colors',
                 active
-                  ? 'bg-slate-200/75 text-slate-950 dark:bg-slate-800 dark:text-white'
-                  : 'text-slate-600 hover:bg-slate-200/50 dark:text-slate-400 dark:hover:bg-slate-800/60',
+                  ? 'font-medium text-[var(--fg)]'
+                  : 'font-light text-[var(--fg-muted)] hover:text-[var(--fg)]',
               ]}
             >
-              {item.label}
+              <span>{item.label}</span>
+              <span class="font-mono text-[10px] opacity-60">{indexLabel}</span>
             </a>
           );
         })
@@ -123,13 +123,22 @@ function isActive(href: string): boolean {
 
 <script is:inline>
   (() => {
-    const btn = document.getElementById('mobile-menu-btn');
-    const menu = document.getElementById('mobile-menu');
-    if (!btn || !menu) return;
-    btn.addEventListener('click', () => {
-      const expanded = btn.getAttribute('aria-expanded') === 'true';
-      btn.setAttribute('aria-expanded', String(!expanded));
-      menu.classList.toggle('hidden');
-    });
+    const bindMobileMenu = () => {
+      const btn = document.getElementById('mobile-menu-btn');
+      const menu = document.getElementById('mobile-menu');
+      if (!btn || !menu || btn.dataset.bound === 'true') return;
+      btn.dataset.bound = 'true';
+      btn.addEventListener('click', () => {
+        const expanded = btn.getAttribute('aria-expanded') === 'true';
+        btn.setAttribute('aria-expanded', String(!expanded));
+        menu.classList.toggle('hidden');
+      });
+    };
+
+    bindMobileMenu();
+    if (!window.__mobileMenuListenerBound) {
+      window.__mobileMenuListenerBound = true;
+      document.addEventListener('astro:page-load', bindMobileMenu);
+    }
   })();
 </script>

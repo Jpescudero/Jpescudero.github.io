@@ -2,10 +2,9 @@ export const SITE = {
   name: 'Jorge Pérez Escudero',
   handle: 'Jpescudero',
   siteUrl: 'https://jpescudero.github.io',
-  title: 'Jorge Pérez Escudero — Aerospace Engineering & Scientific Computing',
-  headline: 'Aerospace Engineer · Fluid Mechanics, CFD & Scientific Computing',
-  shortBio:
-    'I build validated numerical solvers, physics-based models, and computational workflows in Python for fluid mechanics, heat transfer, and aerospace engineering.',
+  title: 'Jorge Pérez Escudero — Aerospace Engineer at Airbus Spain',
+  headline: 'Aerospace Engineer at Airbus Spain',
+  shortBio: 'Aerospace Engineer at Airbus Spain.',
   location: 'Madrid, Spain',
   links: {
     github: 'https://github.com/Jpescudero',

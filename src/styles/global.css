@@ -5,69 +5,665 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Saira", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Nunito Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-accent-50: #eff6ff;
-  --color-accent-100: #dbeafe;
-  --color-accent-200: #bfdbfe;
-  --color-accent-300: #93c5fd;
-  --color-accent-400: #38bdf8;
-  --color-accent-500: #0284c7;
-  --color-accent-600: #0369a1;
-  --color-accent-700: #075985;
+  /* Exact Coolors Palette: 0d1321 - 1d2d44 - 3e5c76 - 748cab - f0ebd8 */
+  --color-ink: #0d1321;
+  --color-navy: #1d2d44;
+  --color-steel: #3e5c76;
+  --color-horizon: #748cab;
+  --color-cream: #f0ebd8;
+}
+
+:root {
+  color-scheme: light;
+  --palette-ink: #0d1321;
+  --palette-navy: #1d2d44;
+  --palette-steel: #3e5c76;
+  --palette-horizon: #748cab;
+  --palette-cream: #f0ebd8;
+
+  /* Semantic Light Theme (Parchment / Ink) */
+  --bg: #f0ebd8;
+  --bg-elevated: #f7f3e6;
+  --bg-subtle: #e6dfc8;
+  --bg-header: rgba(240, 235, 216, 0.84);
+  --fg: #0d1321;
+  --fg-secondary: #1d2d44;
+  --fg-muted: #3e5c76;
+  --accent: #1d2d44;
+  --accent-strong: #0d1321;
+  --accent-soft: #3e5c76;
+  --accent-contrast: #f0ebd8;
+  --border: rgba(29, 45, 68, 0.16);
+  --border-strong: rgba(29, 45, 68, 0.36);
+  --grid-line: rgba(29, 45, 68, 0.08);
+  --grid-pulse: rgba(62, 92, 118, 0.45);
+  --hatch: rgba(29, 45, 68, 0.085);
+  --spotlight: rgba(62, 92, 118, 0.12);
+  --canvas-stroke: rgba(29, 45, 68, 0.18);
+  --canvas-node: rgba(62, 92, 118, 0.55);
+}
+
+html.dark {
+  color-scheme: dark;
+
+  /* Semantic Dark Theme (Midnight Ink / Warm Cream) */
+  --bg: #0d1321;
+  --bg-elevated: #141f33;
+  --bg-subtle: #1d2d44;
+  --bg-header: rgba(13, 19, 33, 0.82);
+  --fg: #f0ebd8;
+  --fg-secondary: #d9d4c2;
+  --fg-muted: #9eb3cb;
+  --accent: #748cab;
+  --accent-strong: #f0ebd8;
+  --accent-soft: #3e5c76;
+  --accent-contrast: #0d1321;
+  --border: rgba(116, 140, 171, 0.22);
+  --border-strong: rgba(240, 235, 216, 0.38);
+  --grid-line: rgba(116, 140, 171, 0.09);
+  --grid-pulse: rgba(240, 235, 216, 0.5);
+  --hatch: rgba(116, 140, 171, 0.13);
+  --spotlight: rgba(116, 140, 171, 0.16);
+  --canvas-stroke: rgba(116, 140, 171, 0.22);
+  --canvas-node: rgba(240, 235, 216, 0.55);
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: var(--bg);
+    color: var(--fg);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 dark:bg-[#0b1018] dark:text-slate-100 transition-colors duration-200;
+    background-color: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-weight: 300;
+    line-height: 1.75;
+    transition: background-color 0.4s cubic-bezier(0.22, 1, 0.36, 1), color 0.35s ease;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
   }
 
   ::selection {
-    @apply bg-sky-500/20 text-sky-900 dark:bg-sky-400/25 dark:text-sky-100;
+    background-color: var(--palette-steel);
+    color: var(--palette-cream);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 1.5px solid var(--accent-strong);
+    outline-offset: 3px;
   }
 }
 
-/* Subtle engineering drafting grid for hero & lab headers */
-.bg-engineering-grid {
-  background-size: 32px 32px;
-  background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+/* =========================================================================
+   Orano-Inspired Technical Display & Editorial Primitives
+   ========================================================================= */
+.display-hero {
+  font-family: var(--font-display);
+  font-weight: 200;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.12;
 }
 
-.dark .bg-engineering-grid {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+.display-heading {
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  line-height: 1.2;
 }
 
-/* Scientific prose & KaTeX display styling */
+.eyebrow-tech {
+  font-family: var(--font-sans);
+  font-weight: 300;
+  font-size: 0.72rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.orano-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--hatch) 0px,
+    var(--hatch) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+}
+
+.orano-index-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+  color: var(--accent-strong);
+  background-color: var(--bg);
+  transition: border-color 0.3s ease, background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Architectural Fixed Background Grid with Traveling Pulses */
+.orano-grid-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.orano-grid-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background-color: var(--grid-line);
+}
+
+.orano-grid-v::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 1px;
+  height: 140px;
+  top: -160px;
+  background: linear-gradient(to bottom, transparent, var(--grid-pulse), transparent);
+  animation: grid-pulse-v 9s linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+.orano-grid-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--grid-line);
+}
+
+.orano-grid-h::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 1px;
+  width: 180px;
+  left: -200px;
+  background: linear-gradient(to right, transparent, var(--grid-pulse), transparent);
+  animation: grid-pulse-h 12s linear infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes grid-pulse-v {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(calc(100vh + 220px));
+    opacity: 0;
+  }
+}
+
+@keyframes grid-pulse-h {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.8;
+  }
+  85% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateX(calc(100vw + 260px));
+    opacity: 0;
+  }
+}
+
+/* Architectural Card with Spotlight & Corner Brackets */
+.editorial-card {
+  position: relative;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border);
+  transition:
+    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.35s ease;
+}
+
+.editorial-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 50%),
+    var(--spotlight),
+    transparent 65%
+  );
+  z-index: 1;
+}
+
+.editorial-card:hover::before {
+  opacity: 1;
+}
+
+.editorial-card:hover {
+  border-color: var(--border-strong);
+}
+
+/* Precision Corner Reticle Brackets on Cards */
+.corner-brackets {
+  position: relative;
+}
+
+.corner-brackets::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  background:
+    linear-gradient(to right, var(--accent-strong) 10px, transparent 10px) 0 0 / 100% 1px no-repeat,
+    linear-gradient(to bottom, var(--accent-strong) 10px, transparent 10px) 0 0 / 1px 100% no-repeat,
+    linear-gradient(to left, var(--accent-strong) 10px, transparent 10px) 100% 0 / 100% 1px no-repeat,
+    linear-gradient(to bottom, var(--accent-strong) 10px, transparent 10px) 100% 0 / 1px 100% no-repeat,
+    linear-gradient(to right, var(--accent-strong) 10px, transparent 10px) 0 100% / 100% 1px no-repeat,
+    linear-gradient(to top, var(--accent-strong) 10px, transparent 10px) 0 100% / 1px 100% no-repeat,
+    linear-gradient(to left, var(--accent-strong) 10px, transparent 10px) 100% 100% / 100% 1px no-repeat,
+    linear-gradient(to top, var(--accent-strong) 10px, transparent 10px) 100% 100% / 1px 100% no-repeat;
+  z-index: 5;
+}
+
+.corner-brackets:hover::after {
+  opacity: 1;
+}
+
+/* Masked Line Reveal Clip Container */
+.reveal-mask {
+  overflow: hidden;
+  display: block;
+}
+
+/* Primary & Secondary Editorial Buttons */
+.btn-primary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.8rem 1.5rem;
+  border: 1px solid var(--accent-strong);
+  background-color: var(--accent-strong);
+  color: var(--accent-contrast);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  overflow: hidden;
+  transition: color 0.35s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, transform 0.25s ease;
+}
+
+.btn-primary::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--palette-steel);
+  transform: translateY(102%);
+  transition: transform 0.42s cubic-bezier(0.77, 0, 0.175, 1);
+  z-index: 0;
+}
+
+.btn-primary > * {
+  position: relative;
+  z-index: 1;
+}
+
+.btn-primary:hover::before {
+  transform: translateY(0%);
+}
+
+.btn-primary:hover {
+  color: var(--palette-cream);
+  border-color: var(--palette-steel);
+}
+
+.btn-secondary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.8rem 1.4rem;
+  border: 1px solid var(--border-strong);
+  background-color: transparent;
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 400;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  overflow: hidden;
+  transition: color 0.35s ease, border-color 0.35s ease, background-color 0.35s ease;
+}
+
+.btn-secondary:hover {
+  border-color: var(--accent-strong);
+  background-color: var(--bg-subtle);
+}
+
+/* =========================================================================
+   Custom Square Reticle Pointer Cursor (Desktop Fine Pointer Only)
+   ========================================================================= */
+@media (hover: hover) and (pointer: fine) {
+  html.has-custom-cursor,
+  html.has-custom-cursor a,
+  html.has-custom-cursor button,
+  html.has-custom-cursor [role="button"] {
+    cursor: none !important;
+  }
+}
+
+.sq-cursor-frame,
+.sq-cursor-core {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  will-change: transform, width, height, opacity;
+  transition:
+    opacity 0.25s ease,
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease,
+    background-color 0.25s ease;
+}
+
+.sq-cursor-frame {
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--fg);
+  box-shadow: 0 0 0 1px var(--bg);
+  background-color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sq-cursor-core {
+  width: 5px;
+  height: 5px;
+  background-color: var(--fg);
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
+.sq-cursor-frame .sq-cursor-corner {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-color: var(--accent-strong);
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-cursor-corner--tl { top: -3px; left: -3px; border-top: 1.5px solid; border-left: 1.5px solid; }
+.sq-cursor-corner--tr { top: -3px; right: -3px; border-top: 1.5px solid; border-right: 1.5px solid; }
+.sq-cursor-corner--bl { bottom: -3px; left: -3px; border-bottom: 1.5px solid; border-left: 1.5px solid; }
+.sq-cursor-corner--br { bottom: -3px; right: -3px; border-bottom: 1.5px solid; border-right: 1.5px solid; }
+
+.sq-cursor-label {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 2px 7px;
+  background-color: var(--fg);
+  color: var(--bg);
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sq-cursor-frame.is-visible,
+.sq-cursor-core.is-visible {
+  opacity: 1;
+}
+
+.sq-cursor-frame.is-hover {
+  width: 38px;
+  height: 38px;
+  border-color: var(--palette-steel);
+  background-color: rgba(62, 92, 118, 0.1);
+}
+
+.sq-cursor-frame.is-hover .sq-cursor-corner {
+  opacity: 1;
+}
+
+.sq-cursor-frame.is-card {
+  width: 48px;
+  height: 48px;
+  border-color: var(--accent-strong);
+  background-color: rgba(116, 140, 171, 0.08);
+}
+
+.sq-cursor-frame.is-card .sq-cursor-corner {
+  opacity: 1;
+}
+
+.sq-cursor-frame.has-label .sq-cursor-label {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+.sq-cursor-frame.is-pressed {
+  width: 16px;
+  height: 16px;
+}
+
+.sq-cursor-core.is-hover {
+  background-color: var(--palette-steel);
+}
+
+/* Top Scroll Progress Hairline */
+.scroll-progress-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--palette-steel), var(--accent-strong));
+  z-index: 60;
+  pointer-events: none;
+}
+
+/* Awwwards Page Transition Curtain */
+.page-transition-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+  background-color: var(--palette-navy);
+  transform: scaleY(0);
+  transform-origin: bottom center;
+}
+
+html.dark .page-transition-curtain {
+  background-color: #141f33;
+}
+
+/* Smooth Astro ClientRouter View Transitions */
+@keyframes aw-fade-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(-10px); }
+}
+
+@keyframes aw-fade-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+::view-transition-old(page-main) {
+  animation: 240ms cubic-bezier(0.76, 0, 0.24, 1) both aw-fade-out;
+}
+
+::view-transition-new(page-main) {
+  animation: 420ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both aw-fade-in;
+}
+
+/* Scroll Cue Pulse (Orano-inspired) */
+@keyframes scroll-line-pulse {
+  0% {
+    transform: scaleY(0);
+    transform-origin: top center;
+    opacity: 0;
+  }
+  35% {
+    transform: scaleY(1);
+    transform-origin: top center;
+    opacity: 1;
+  }
+  70% {
+    transform: scaleY(1);
+    transform-origin: bottom center;
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(0);
+    transform-origin: bottom center;
+    opacity: 0;
+  }
+}
+
+.scroll-cue-line {
+  width: 1px;
+  height: 44px;
+  background-color: var(--fg-muted);
+  animation: scroll-line-pulse 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+/* =========================================================================
+   Scientific Prose, KaTeX, Tables & Code Blocks (Theme-Synced)
+   ========================================================================= */
+.prose {
+  --tw-prose-body: var(--fg-secondary);
+  --tw-prose-headings: var(--fg);
+  --tw-prose-lead: var(--fg-muted);
+  --tw-prose-links: var(--palette-steel);
+  --tw-prose-bold: var(--fg);
+  --tw-prose-counters: var(--fg-muted);
+  --tw-prose-bullets: var(--palette-steel);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--fg);
+  --tw-prose-quote-borders: var(--palette-steel);
+  --tw-prose-captions: var(--fg-muted);
+  --tw-prose-code: var(--fg);
+  --tw-prose-th-borders: var(--border-strong);
+  --tw-prose-td-borders: var(--border);
+}
+
+html.dark .prose {
+  --tw-prose-body: var(--fg-secondary);
+  --tw-prose-headings: var(--fg);
+  --tw-prose-lead: var(--fg-muted);
+  --tw-prose-links: var(--palette-horizon);
+  --tw-prose-bold: var(--fg);
+  --tw-prose-counters: var(--fg-muted);
+  --tw-prose-bullets: var(--palette-horizon);
+  --tw-prose-hr: var(--border);
+  --tw-prose-quotes: var(--fg);
+  --tw-prose-quote-borders: var(--palette-horizon);
+  --tw-prose-captions: var(--fg-muted);
+  --tw-prose-code: var(--fg);
+  --tw-prose-th-borders: var(--border-strong);
+  --tw-prose-td-borders: var(--border);
+}
+
+.prose h2,
+.prose h3,
+.prose h4 {
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 400;
+}
+
 .prose .katex-display {
-  @apply my-6 overflow-x-auto overflow-y-hidden rounded-lg border border-slate-200/80 bg-white/80 px-4 py-4 dark:border-slate-800 dark:bg-slate-900/60;
+  margin: 1.5rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--border);
+  background-color: var(--bg-elevated);
+  padding: 1.15rem 1.25rem;
 }
 
 .prose .katex {
-  font-size: 1.04em;
+  font-size: 1.03em;
 }
 
 .prose table {
-  @apply block w-full overflow-x-auto text-sm;
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  border-collapse: collapse;
 }
 
 .prose th {
-  @apply whitespace-nowrap bg-slate-100/80 px-3 py-2.5 text-left font-semibold text-slate-900 dark:bg-slate-800/70 dark:text-slate-100;
+  white-space: nowrap;
+  background-color: var(--bg-subtle);
+  padding: 0.65rem 0.85rem;
+  text-align: left;
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--fg);
 }
 
 .prose td {
-  @apply border-t border-slate-200/80 px-3 py-2.5 align-top dark:border-slate-800/80;
+  border-top: 1px solid var(--border);
+  padding: 0.65rem 0.85rem;
+  vertical-align: top;
 }
 
 /* Dual-theme Shiki syntax highlighting */
@@ -78,14 +674,52 @@ html.dark .astro-code span {
 }
 
 .prose pre.astro-code {
-  @apply rounded-lg border border-slate-200 dark:border-slate-800 text-xs sm:text-sm leading-relaxed;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  font-size: 0.8rem;
+  line-height: 1.65;
 }
 
 /* Scientific figures rendered cleanly in both light and dark modes */
 .figure-frame {
-  @apply overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-xs dark:border-slate-800 dark:bg-slate-950/80;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background-color: var(--bg-elevated);
+  padding: 0.5rem;
+  transition: border-color 0.3s ease;
+}
+
+.figure-frame:hover {
+  border-color: var(--border-strong);
 }
 
 .figure-canvas {
-  @apply w-full rounded-lg bg-white;
+  width: 100%;
+  background-color: #ffffff;
+}
+
+/* Respect Reduced Motion */
+@media (prefers-reduced-motion: reduce) {
+  .orano-grid-v::after,
+  .orano-grid-h::after,
+  .scroll-cue-line {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .sq-cursor-frame,
+  .sq-cursor-core {
+    display: none !important;
+  }
+
+  html.has-custom-cursor,
+  html.has-custom-cursor a,
+  html.has-custom-cursor button {
+    cursor: auto !important;
+  }
+
+  ::view-transition-old(page-main),
+  ::view-transition-new(page-main) {
+    animation: none !important;
+  }
 }

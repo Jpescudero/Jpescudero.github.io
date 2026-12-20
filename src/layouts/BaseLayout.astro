@@ -1,8 +1,10 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import '@/styles/global.css';
 import { SITE } from '@/config/site';
 import Header from '@/components/Header.astro';
 import Footer from '@/components/Footer.astro';
+import OranoGrid from '@/components/OranoGrid.astro';
 
 interface Props {
   title?: string;
@@ -45,29 +47,71 @@ const ogImageUrl = new URL(image, Astro.site ?? SITE.siteUrl);
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImageUrl.toString()} />
 
-    <!-- Typography -->
+    <!-- Typography: Saira (technical squared geometric display, Orano Blender Pro DNA) + Nunito Sans (exact Orano body/label face) + JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Nunito+Sans:ital,opsz,wght@0,6..12,200..600;1,6..12,300&family=Saira:wght@200;300;400;500;600&display=swap"
       rel="stylesheet"
     />
+
+    <!-- Astro ClientRouter for smooth SPA-like View Transitions -->
+    <ClientRouter />
 
     <!-- Prevent theme flash before first paint -->
     <script is:inline>
       (() => {
         const stored = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const theme = stored === 'light' || stored === 'dark' ? stored : prefersDark ? 'dark' : 'light';
+        const theme = stored === 'light' || stored === 'dark' ? stored : 'dark';
         document.documentElement.classList.toggle('dark', theme === 'dark');
       })();
     </script>
   </head>
-  <body class="min-h-screen flex flex-col font-sans antialiased">
+  <body class="relative min-h-screen flex flex-col font-sans antialiased">
+    <!-- Persistent Top Scroll Progress Hairline -->
+    <div id="scroll-progress-bar" class="scroll-progress-bar" aria-hidden="true" transition:persist="scroll-progress"></div>
+
+    <!-- Persistent Architectural Background Grid -->
+    <OranoGrid />
+
+    <!-- Persistent Awwwards Page Transition Curtain -->
+    <div
+      id="page-transition-curtain"
+      class="page-transition-curtain"
+      aria-hidden="true"
+      transition:persist="page-curtain"
+    ></div>
+
+    <!-- Persistent Custom Square Reticle Cursor -->
+    <div
+      id="sq-cursor-frame"
+      class="sq-cursor-frame"
+      aria-hidden="true"
+      transition:persist="sq-cursor-frame"
+    >
+      <span class="sq-cursor-corner sq-cursor-corner--tl"></span>
+      <span class="sq-cursor-corner sq-cursor-corner--tr"></span>
+      <span class="sq-cursor-corner sq-cursor-corner--bl"></span>
+      <span class="sq-cursor-corner sq-cursor-corner--br"></span>
+      <span id="sq-cursor-label" class="sq-cursor-label"></span>
+    </div>
+    <div
+      id="sq-cursor-core"
+      class="sq-cursor-core"
+      aria-hidden="true"
+      transition:persist="sq-cursor-core"
+    ></div>
+
     <Header />
-    <main class="flex-1">
+
+    <main class="relative z-10 flex-1" transition:name="page-main">
       <slot />
     </main>
+
     <Footer />
+
+    <script>
+      import '@/scripts/awwwards-motion';
+    </script>
   </body>
 </html>

@@ -17,28 +17,39 @@ const allTags = Array.from(
   title={`Projects — ${SITE.name}`}
   description="Validated engineering solvers, fluid mechanics studies, CFD benchmarks, and scientific Python projects."
 >
-  <section class="mx-auto max-w-5xl px-4 pt-12 sm:px-6 lg:px-8">
-    <div class="max-w-2xl">
-      <p class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-        Technical Archive
-      </p>
-      <h1 class="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-        Projects &amp; Case Studies
+  <section class="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-10">
+    <div class="max-w-3xl border-b border-[var(--border)] pb-10">
+      <div class="flex items-center gap-3" data-hero-fade>
+        <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+        <p class="eyebrow-tech" data-scramble-init>Technical Archive</p>
+      </div>
+
+      <h1 class="display-hero mt-4 text-3xl text-[var(--fg)] sm:text-5xl">
+        <span class="reveal-mask">
+          <span class="block" data-hero-line>Projects &amp; Case Studies</span>
+        </span>
       </h1>
-      <p class="mt-3 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
-        Deep-dive computational fluid dynamics, heat transfer, and numerical modeling repositories—complete
-        with governing equations, automated verification benchmarks, and upcoming interactive browser labs.
+
+      <p class="mt-4 text-sm leading-relaxed text-[var(--fg-secondary)] sm:text-base" data-hero-fade>
+        Computational fluid dynamics, heat transfer, and numerical modeling repositories—complete with governing
+        equations, automated verification benchmarks, and browser-ready interactive lab architectures.
       </p>
     </div>
 
     <!-- Tag Filters -->
     {
       allTags.length > 0 && (
-        <div class="mt-8 flex flex-wrap items-center gap-2" role="group" aria-label="Filter projects by tag">
+        <div
+          class="mt-8 flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filter projects by tag"
+          data-hero-fade
+        >
           <button
             type="button"
             data-tag-filter="all"
-            class="tag-btn rounded-lg border border-sky-600 bg-sky-600 px-3 py-1 font-mono text-xs font-medium text-white transition cursor-pointer dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950"
+            data-cursor-label="FILTER"
+            class="tag-btn border border-[var(--accent-strong)] bg-[var(--accent-strong)] px-3.5 py-1.5 font-display text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--accent-contrast)] transition cursor-pointer"
           >
             All ({projects.length})
           </button>
@@ -46,7 +57,8 @@ const allTags = Array.from(
             <button
               type="button"
               data-tag-filter={tag.toLowerCase()}
-              class="tag-btn rounded-lg border border-slate-200 bg-white px-3 py-1 font-mono text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 cursor-pointer dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:text-white"
+              data-cursor-label="FILTER"
+              class="tag-btn border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-1.5 font-display text-[11px] font-light uppercase tracking-[0.16em] text-[var(--fg-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] cursor-pointer"
             >
               {tag}
             </button>
@@ -56,51 +68,57 @@ const allTags = Array.from(
     }
 
     <!-- Project Cards -->
-    <div class="mt-8 grid gap-6" id="projects-grid">
-      {projects.map((project) => <ProjectCard project={project} />)}
+    <div class="mt-10 grid gap-8" id="projects-grid" data-reveal-group>
+      {projects.map((project, index) => <ProjectCard project={project} index={index} />)}
     </div>
   </section>
 </BaseLayout>
 
 <script is:inline>
   (() => {
-    const buttons = document.querySelectorAll('[data-tag-filter]');
-    const cards = document.querySelectorAll('[data-project-card]');
-    if (!buttons.length || !cards.length) return;
+    const initProjectFilters = () => {
+      const buttons = document.querySelectorAll('[data-tag-filter]');
+      const cards = document.querySelectorAll('[data-project-card]');
+      if (!buttons.length || !cards.length) return;
 
-    const activeClasses = [
-      'border-sky-600',
-      'bg-sky-600',
-      'text-white',
-      'dark:border-sky-400',
-      'dark:bg-sky-400',
-      'dark:text-slate-950',
-    ];
-    const inactiveClasses = [
-      'border-slate-200',
-      'bg-white',
-      'text-slate-600',
-      'dark:border-slate-800',
-      'dark:bg-slate-900',
-      'dark:text-slate-300',
-    ];
+      const activeClasses = [
+        'border-[var(--accent-strong)]',
+        'bg-[var(--accent-strong)]',
+        'text-[var(--accent-contrast)]',
+        'font-medium',
+      ];
+      const inactiveClasses = [
+        'border-[var(--border)]',
+        'bg-[var(--bg-elevated)]',
+        'text-[var(--fg-muted)]',
+        'font-light',
+      ];
 
-    buttons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const selected = btn.dataset.tagFilter || 'all';
+      buttons.forEach((btn) => {
+        if (btn.dataset.bound === 'true') return;
+        btn.dataset.bound = 'true';
+        btn.addEventListener('click', () => {
+          const selected = btn.dataset.tagFilter || 'all';
 
-        buttons.forEach((b) => {
-          const isCurrent = b === btn;
-          activeClasses.forEach((c) => b.classList.toggle(c, isCurrent));
-          inactiveClasses.forEach((c) => b.classList.toggle(c, !isCurrent));
-        });
+          buttons.forEach((b) => {
+            const isCurrent = b === btn;
+            activeClasses.forEach((c) => b.classList.toggle(c, isCurrent));
+            inactiveClasses.forEach((c) => b.classList.toggle(c, !isCurrent));
+          });
 
-        cards.forEach((card) => {
-          const tags = (card.dataset.tags || '').split(',');
-          const match = selected === 'all' || tags.includes(selected);
-          card.classList.toggle('hidden', !match);
+          cards.forEach((card) => {
+            const tags = (card.dataset.tags || '').split(',');
+            const match = selected === 'all' || tags.includes(selected);
+            card.classList.toggle('hidden', !match);
+          });
         });
       });
-    });
+    };
+
+    initProjectFilters();
+    if (!window.__projectFiltersListenerBound) {
+      window.__projectFiltersListenerBound = true;
+      document.addEventListener('astro:page-load', initProjectFilters);
+    }
   })();
 </script>

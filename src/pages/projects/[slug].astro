@@ -29,53 +29,62 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
   description={data.summary}
   image={data.coverImage}
 >
-  <article class="mx-auto max-w-5xl px-4 pt-10 sm:px-6 lg:px-8">
+  <article class="mx-auto max-w-6xl px-4 pt-12 sm:px-6 lg:px-10">
     <!-- Breadcrumb -->
-    <nav aria-label="Breadcrumb" class="mb-6 font-mono text-xs text-slate-500 dark:text-slate-400">
-      <a href="/projects" class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400">
-        &larr; All Projects
+    <nav aria-label="Breadcrumb" class="mb-8" data-hero-fade>
+      <a
+        href="/projects"
+        data-cursor-label="BACK"
+        class="inline-flex items-center gap-2 font-display text-xs uppercase tracking-[0.2em] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
+      >
+        <span aria-hidden="true">&larr;</span>
+        <span>All Projects</span>
       </a>
     </nav>
 
     <!-- Project Header -->
-    <header class="border-b border-slate-200/80 pb-8 dark:border-slate-800/80">
-      <div class="flex flex-wrap items-center gap-2 font-mono text-xs">
-        <span class="rounded-md border border-slate-200 bg-white px-2.5 py-0.5 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+    <header class="border-b border-[var(--border)] pb-10">
+      <div class="flex flex-wrap items-center gap-3 font-mono text-xs" data-hero-fade>
+        <span class="border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-0.5 font-display text-[11px] uppercase tracking-[0.18em] text-[var(--fg)]">
           {data.domain}
         </span>
-        <span class="text-slate-400 dark:text-slate-600">&middot;</span>
-        <time datetime={data.date.toISOString()} class="text-slate-500 dark:text-slate-400">
+        <span class="text-[var(--fg-muted)]">&middot;</span>
+        <time datetime={data.date.toISOString()} class="uppercase tracking-[0.14em] text-[var(--fg-muted)]">
           {formattedDate}
         </time>
       </div>
 
-      <h1 class="mt-4 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-        {data.title}
+      <h1 class="display-hero mt-5 text-3xl text-[var(--fg)] sm:text-5xl">
+        <span class="reveal-mask">
+          <span class="block" data-hero-line>{data.title}</span>
+        </span>
       </h1>
 
       {
         data.subtitle && (
-          <p class="mt-2 font-mono text-sm text-sky-700 dark:text-sky-400">
+          <p class="mt-3 font-mono text-xs tracking-[0.1em] text-[var(--fg-muted)] sm:text-sm" data-hero-fade>
             {data.subtitle}
           </p>
         )
       }
 
-      <p class="mt-4 max-w-3xl text-base leading-relaxed text-slate-600 dark:text-slate-300">
+      <p class="mt-5 max-w-3xl text-base leading-relaxed text-[var(--fg-secondary)]" data-hero-fade>
         {data.summary}
       </p>
 
       <!-- Action Links -->
-      <div class="mt-6 flex flex-wrap items-center gap-3">
+      <div class="mt-7 flex flex-wrap items-center gap-3" data-hero-fade>
         {
           data.repoUrl && (
             <a
               href={data.repoUrl}
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              data-magnetic
+              data-cursor-label="CODE"
+              class="btn-primary"
             >
-              View GitHub Repository &nearr;
+              <span>View GitHub Repository &nearr;</span>
             </a>
           )
         }
@@ -85,9 +94,11 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
               href={data.notebookUrl}
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+              data-magnetic
+              data-cursor-label="NOTEBOOK"
+              class="btn-secondary"
             >
-              Open Jupyter Notebook &nearr;
+              <span>Open Jupyter Notebook &nearr;</span>
             </a>
           )
         }
@@ -95,34 +106,37 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
           data.interactiveLab && (
             <a
               href="#interactive-lab"
-              class="inline-flex items-center gap-2 rounded-xl border border-sky-500/35 bg-sky-500/10 px-4 py-2 font-mono text-xs font-medium text-sky-700 transition hover:bg-sky-500/15 dark:text-sky-300"
+              data-cursor-label="LAB"
+              class="btn-secondary"
             >
-              <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-              {data.interactiveLab.phase === 'live' ? 'Launch Interactive Lab' : 'Phase 2 Interactive Lab'}
+              <span class="h-1.5 w-1.5 bg-[var(--accent-strong)]"></span>
+              <span>{data.interactiveLab.phase === 'live' ? 'Launch Interactive Lab' : 'Phase 2 Interactive Lab'}</span>
             </a>
           )
         }
       </div>
 
       <!-- Tags -->
-      <div class="mt-6 flex flex-wrap gap-1.5">
+      <div class="mt-6 flex flex-wrap gap-1.5" data-hero-fade>
         {
           data.tags.map((tag) => (
-            <span class="rounded-md bg-slate-100 px-2.5 py-0.5 font-mono text-[11px] text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
+            <span class="border border-[var(--border)] bg-[var(--bg-subtle)]/75 px-2.5 py-0.5 font-mono text-[11px] tracking-[0.06em] text-[var(--fg-secondary)]">
               {tag}
             </span>
           ))
         }
       </div>
 
-      <!-- Metrics Strip -->
+      <!-- Metrics Strip (Orano Hatched Technical Boxes) -->
       {
         data.metrics.length > 0 && (
-          <dl class="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <dl class="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4" data-reveal-group>
             {data.metrics.map((m) => (
-              <div class="rounded-xl border border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60">
-                <dt class="text-[11px] font-medium text-slate-500 dark:text-slate-400">{m.label}</dt>
-                <dd class="mt-1 font-mono text-sm font-semibold text-slate-950 dark:text-white">
+              <div data-reveal-item class="orano-hatch border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3.5">
+                <dt class="font-sans text-[10px] uppercase tracking-[0.18em] text-[var(--fg-muted)]">
+                  {m.label}
+                </dt>
+                <dd class="mt-1.5 font-display text-base font-medium tracking-[0.06em] text-[var(--fg)]">
                   {m.value}
                 </dd>
               </div>
@@ -133,22 +147,22 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
     </header>
 
     <!-- Cover Schematic / Hero Figure -->
-    <figure class="figure-frame my-8">
+    <figure class="figure-frame my-10" data-reveal>
       <img
         src={data.coverImage}
         alt={data.coverAlt}
-        class="figure-canvas max-h-[420px] object-contain p-3"
+        class="figure-canvas max-h-[440px] object-contain p-4"
       />
-      <figcaption class="px-3 py-2 text-center font-mono text-xs text-slate-500 dark:text-slate-400">
+      <figcaption class="px-3 py-2.5 text-center font-mono text-xs text-[var(--fg-muted)]">
         {data.coverAlt}
       </figcaption>
     </figure>
 
     <!-- Content + Sticky Table of Contents -->
-    <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_220px]">
+    <div class="grid gap-12 lg:grid-cols-[minmax(0,1fr)_240px]">
       <div class="min-w-0">
         <div
-          class="prose prose-slate max-w-none dark:prose-invert prose-headings:scroll-mt-24 prose-headings:font-semibold prose-headings:tracking-tight prose-a:text-sky-600 prose-a:no-underline hover:prose-a:underline dark:prose-a:text-sky-400 prose-code:rounded prose-code:bg-slate-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-[0.85em] prose-code:before:content-none prose-code:after:content-none dark:prose-code:bg-slate-800/80"
+          class="prose max-w-none prose-headings:scroll-mt-24 prose-a:no-underline hover:prose-a:underline prose-code:bg-[var(--bg-subtle)] prose-code:px-1.5 prose-code:py-0.5 prose-code:font-mono prose-code:text-[0.85em] prose-code:before:content-none prose-code:after:content-none"
         >
           <Content />
         </div>
@@ -173,26 +187,28 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
       {
         tocHeadings.length > 0 && (
           <aside class="hidden lg:block">
-            <div class="sticky top-24 rounded-xl border border-slate-200/80 bg-white/70 p-4 dark:border-slate-800/80 dark:bg-slate-900/40">
-              <p class="font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div class="sticky top-24 border border-[var(--border)] bg-[var(--bg-elevated)]/90 p-5 backdrop-blur-xs">
+              <p class="eyebrow-tech border-b border-[var(--border)] pb-3">
                 On this page
               </p>
-              <ul class="mt-3 space-y-2 text-xs">
+              <ul class="mt-4 space-y-2.5 text-xs">
                 {tocHeadings.map((h) => (
-                  <li class={h.depth === 3 ? 'pl-3' : ''}>
+                  <li class={h.depth === 3 ? 'pl-3 border-l border-[var(--border)]' : ''}>
                     <a
                       href={`#${h.slug}`}
-                      class="block leading-snug text-slate-600 transition hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400"
+                      data-cursor-label="JUMP"
+                      class="block leading-snug text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
                     >
                       {h.text}
                     </a>
                   </li>
                 ))}
                 {data.interactiveLab && (
-                  <li class="border-t border-slate-200/80 pt-2 dark:border-slate-800">
+                  <li class="border-t border-[var(--border)] pt-3">
                     <a
                       href="#interactive-lab"
-                      class="block font-mono font-medium text-sky-600 transition hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+                      data-cursor-label="LAB"
+                      class="block font-display text-[11px] font-medium uppercase tracking-[0.18em] text-[var(--fg)] transition-colors hover:text-[var(--fg-muted)]"
                     >
                       Interactive Lab &rarr;
                     </a>

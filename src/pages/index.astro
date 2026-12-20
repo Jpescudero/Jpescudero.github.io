@@ -32,93 +32,148 @@ const capabilities = [
 ---
 
 <BaseLayout title={SITE.title} description={SITE.shortBio}>
-  <!-- Hero Section -->
-  <section class="bg-engineering-grid relative overflow-hidden border-b border-slate-200/80 dark:border-slate-800/80">
-    <div class="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-24 lg:px-8">
-      <div class="max-w-3xl">
-        <div class="inline-flex items-center gap-2 rounded-full border border-slate-300/80 bg-white/90 px-3 py-1 font-mono text-xs text-slate-600 shadow-2xs dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-300">
-          <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-          <span>{SITE.headline}</span>
-        </div>
+  <!-- Hero Section with Interactive Potential-Flow Streamline Canvas -->
+  <section class="relative overflow-hidden border-b border-[var(--border)]">
+    <canvas
+      id="aero-canvas"
+      aria-hidden="true"
+      class="pointer-events-none absolute inset-0 h-full w-full opacity-90"
+    ></canvas>
 
-        <h1 class="mt-6 text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl dark:text-white">
-          {SITE.name}
+    <div class="relative z-10 mx-auto flex min-h-[78vh] max-w-6xl flex-col justify-between px-4 py-16 sm:px-6 sm:py-24 lg:px-10">
+      <!-- Top Architectural Telemetry Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-4" data-hero-fade>
+        <div class="inline-flex items-center gap-3">
+          <span class="h-4 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+          <span class="eyebrow-tech" data-scramble-init>
+            {SITE.headline}
+          </span>
+        </div>
+        <span class="hidden font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--fg-muted)] sm:inline">
+          40.4168&deg; N &middot; 3.7038&deg; W
+        </span>
+      </div>
+
+      <!-- Main Display Title -->
+      <div class="my-12 max-w-4xl sm:my-16">
+        <h1 class="display-hero text-4xl text-[var(--fg)] sm:text-6xl lg:text-[4.6rem]">
+          <span class="reveal-mask">
+            <span class="block" data-hero-line>Jorge P&eacute;rez</span>
+          </span>
+          <span class="reveal-mask">
+            <span class="block text-[var(--fg-muted)]" data-hero-line>Escudero</span>
+          </span>
         </h1>
 
-        <p class="mt-5 text-base leading-relaxed text-slate-600 sm:text-lg dark:text-slate-300">
-          {SITE.shortBio}
+        <div class="mt-8 h-px w-full max-w-xl bg-[var(--border-strong)]" data-draw-line></div>
+
+        <p
+          class="mt-6 font-display text-base font-light uppercase tracking-[0.22em] text-[var(--fg-secondary)] sm:text-xl"
+          data-hero-fade
+        >
+          {SITE.headline}
         </p>
 
-        <!-- Primary & Quick Links -->
-        <div class="mt-8 flex flex-wrap items-center gap-3">
+        <!-- Primary & Secondary Editorial CTAs -->
+        <div class="mt-10 flex flex-wrap items-center gap-4" data-hero-fade>
           <a
             href="/projects"
-            class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+            data-magnetic
+            data-cursor-label="EXPLORE"
+            class="btn-primary"
           >
-            Explore Projects
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round"></path>
+            <span>Explore Projects</span>
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M5 12h14m-6-6 6 6-6 6" stroke-linecap="square"></path>
             </svg>
           </a>
 
           <a
             href="/about"
-            class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+            data-magnetic
+            data-cursor-label="PROFILE"
+            class="btn-secondary"
           >
-            About &amp; CV
+            <span>About &amp; CV</span>
           </a>
         </div>
+      </div>
 
-        <!-- Quick Contact Bar -->
-        <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-200/90 pt-6 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+      <!-- Bottom Quick Contact Strip + Orano Scroll Cue -->
+      <div class="flex flex-col justify-between gap-8 border-t border-[var(--border)] pt-6 sm:flex-row sm:items-end" data-hero-fade>
+        <div class="flex flex-wrap items-center gap-x-7 gap-y-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--fg-muted)]">
           <a
             href={SITE.links.github}
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+            data-cursor-label="GITHUB"
+            class="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--fg)]"
           >
-            <span class="text-slate-400 dark:text-slate-600">01/</span> GitHub &nearr;
+            <span class="opacity-55">01/</span> GitHub &nearr;
           </a>
           <a
             href={SITE.links.linkedin}
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+            data-cursor-label="LINKEDIN"
+            class="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--fg)]"
           >
-            <span class="text-slate-400 dark:text-slate-600">02/</span> LinkedIn &nearr;
+            <span class="opacity-55">02/</span> LinkedIn &nearr;
           </a>
           <a
             href={`mailto:${SITE.links.email}`}
-            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+            data-cursor-label="MAIL"
+            class="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--fg)]"
           >
-            <span class="text-slate-400 dark:text-slate-600">03/</span> {SITE.links.email}
+            <span class="opacity-55">03/</span> {SITE.links.email}
           </a>
           <a
             href="/about#cv"
-            class="inline-flex items-center gap-1.5 transition hover:text-sky-600 dark:hover:text-sky-400"
+            data-cursor-label="CV"
+            class="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--fg)]"
           >
-            <span class="text-slate-400 dark:text-slate-600">04/</span> CV (PDF)
+            <span class="opacity-55">04/</span> CV (PDF)
           </a>
         </div>
+
+        <a
+          href="#focus-areas"
+          data-cursor-label="SCROLL"
+          class="hidden items-center gap-3 sm:inline-flex"
+        >
+          <span class="eyebrow-tech">Scroll to discover</span>
+          <span class="scroll-cue-line" aria-hidden="true"></span>
+        </a>
       </div>
     </div>
   </section>
 
-  <!-- Core Engineering Pillars -->
-  <section class="mx-auto max-w-5xl px-4 pt-14 sm:px-6 lg:px-8">
-    <div class="grid gap-4 sm:grid-cols-3">
+  <!-- Core Engineering Pillars (Orano Boxed-Index Technical Grid) -->
+  <section id="focus-areas" class="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:px-10">
+    <div class="mb-10 flex items-center gap-3" data-reveal>
+      <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+      <p class="eyebrow-tech">Core Technical Domains</p>
+    </div>
+
+    <div class="grid gap-6 sm:grid-cols-3" data-reveal-group>
       {
         capabilities.map((item) => (
-          <div class="rounded-2xl border border-slate-200/80 bg-white/80 p-5 dark:border-slate-800/90 dark:bg-slate-900/50">
-            <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400">
-              {item.code}
-            </span>
-            <h2 class="mt-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {item.title}
-            </h2>
-            <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              {item.description}
-            </p>
+          <div
+            data-reveal-item
+            class="editorial-card corner-brackets group flex flex-col justify-between p-6 sm:p-7"
+          >
+            <div class="relative z-10">
+              <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+                <span class="eyebrow-tech">Domain</span>
+                <span class="orano-index-box">{item.code}</span>
+              </div>
+              <h2 class="mt-5 font-display text-base font-medium uppercase tracking-[0.12em] text-[var(--fg)]">
+                {item.title}
+              </h2>
+              <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
+                {item.description}
+              </p>
+            </div>
           </div>
         ))
       }
@@ -126,42 +181,45 @@ const capabilities = [
   </section>
 
   <!-- Featured Projects -->
-  <section class="mx-auto max-w-5xl px-4 pt-16 sm:px-6 lg:px-8">
-    <div class="flex flex-wrap items-end justify-between gap-4">
+  <section class="mx-auto max-w-6xl px-4 pt-24 sm:px-6 lg:px-10">
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-6" data-reveal>
       <div>
-        <p class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-          Selected Work
-        </p>
-        <h2 class="mt-1 text-2xl font-bold tracking-tight text-slate-950 dark:text-white">
+        <div class="flex items-center gap-3">
+          <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+          <p class="eyebrow-tech">Selected Work</p>
+        </div>
+        <h2 class="display-heading mt-3 text-2xl text-[var(--fg)] sm:text-3xl">
           Featured Engineering Projects
         </h2>
       </div>
       <a
         href="/projects"
-        class="text-sm font-medium text-sky-600 transition hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
+        data-cursor-label="ARCHIVE"
+        class="inline-flex items-center gap-2 font-display text-xs font-medium uppercase tracking-[0.2em] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
       >
-        View all projects &rarr;
+        <span>View All Projects</span>
+        <span aria-hidden="true">&rarr;</span>
       </a>
     </div>
 
-    <div class="mt-8 grid gap-6 lg:grid-cols-1">
-      {featuredProjects.map((project) => <ProjectCard project={project} />)}
+    <div class="mt-10 grid gap-8" data-reveal-group>
+      {featuredProjects.map((project, index) => <ProjectCard project={project} index={index} />)}
     </div>
   </section>
 
   <!-- Interactive Architecture Roadmap Callout -->
-  <section class="mx-auto max-w-5xl px-4 pt-16 sm:px-6 lg:px-8">
-    <div class="rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-8 dark:border-slate-800 dark:bg-slate-900/60">
-      <div class="flex flex-col justify-between gap-6 md:flex-row md:items-center">
+  <section class="mx-auto max-w-6xl px-4 pt-24 sm:px-6 lg:px-10" data-reveal>
+    <div class="editorial-card corner-brackets orano-hatch p-7 sm:p-10">
+      <div class="relative z-10 flex flex-col justify-between gap-8 md:flex-row md:items-center">
         <div class="max-w-2xl">
-          <span class="inline-flex items-center gap-1.5 font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-            <span class="h-1.5 w-1.5 rounded-full bg-sky-500"></span>
-            Roadmap · Interactive Web Simulators
-          </span>
-          <h2 class="mt-2 text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <div class="inline-flex items-center gap-2.5">
+            <span class="h-2 w-2 bg-[var(--accent-strong)]" aria-hidden="true"></span>
+            <span class="eyebrow-tech">Roadmap &middot; Interactive Web Simulators</span>
+          </div>
+          <h2 class="display-heading mt-3 text-xl text-[var(--fg)] sm:text-2xl">
             Built for live parametric exploration in the browser
           </h2>
-          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+          <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
             Every case study is structured around Astro islands and typed simulation schemas, ready to host
             real-time interactive sliders powered by Plotly.js / ECharts over precomputed Python datasets or
             in-browser Pyodide solvers.
@@ -169,9 +227,12 @@ const capabilities = [
         </div>
         <a
           href="/projects/laminar-thermal-flat-plate#interactive-lab"
-          class="inline-flex shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 font-mono text-xs font-medium text-slate-800 transition hover:border-sky-500/60 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:border-sky-400/60 dark:hover:text-sky-300"
+          data-magnetic
+          data-cursor-label="LAB"
+          class="btn-secondary shrink-0"
         >
-          Inspect Phase 2 Lab Slot &rarr;
+          <span>Inspect Phase 2 Lab</span>
+          <span aria-hidden="true">&rarr;</span>
         </a>
       </div>
     </div>

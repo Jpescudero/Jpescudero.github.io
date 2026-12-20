@@ -4,6 +4,7 @@ import { SITE } from '@/config/site';
 
 const skillGroups = [
   {
+    code: '01',
     category: 'Fluid Mechanics & Aerodynamics',
     items: [
       'Boundary-Layer Theory (Laminar, Transitional, Turbulent)',
@@ -13,6 +14,7 @@ const skillGroups = [
     ],
   },
   {
+    code: '02',
     category: 'CFD & Numerical Methods',
     items: [
       'Boundary-Value Problems (Shooting + RK45 / Brent)',
@@ -22,6 +24,7 @@ const skillGroups = [
     ],
   },
   {
+    code: '03',
     category: 'Scientific Computing & Software',
     items: [
       'Python (OOP Architecture, NumPy, SciPy, Matplotlib)',
@@ -35,92 +38,108 @@ const skillGroups = [
 
 <BaseLayout
   title={`About & CV — ${SITE.name}`}
-  description="Aerospace engineering background, numerical simulation stack, and curriculum vitae of Jorge Pérez Escudero."
+  description={`${SITE.name} — ${SITE.headline}.`}
 >
-  <div class="mx-auto max-w-5xl px-4 pt-12 sm:px-6 lg:px-8">
+  <div class="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-10">
     <!-- Header -->
-    <section class="border-b border-slate-200/80 pb-10 dark:border-slate-800/80">
-      <p class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-        Profile &amp; Curriculum Vitae
-      </p>
-      <h1 class="mt-2 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl dark:text-white">
-        {SITE.name}
+    <section class="border-b border-[var(--border)] pb-12">
+      <div class="flex items-center gap-3" data-hero-fade>
+        <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+        <p class="eyebrow-tech" data-scramble-init>Profile &amp; Curriculum Vitae</p>
+      </div>
+
+      <h1 class="display-hero mt-4 text-3xl text-[var(--fg)] sm:text-5xl">
+        <span class="reveal-mask">
+          <span class="block" data-hero-line>{SITE.name}</span>
+        </span>
       </h1>
-      <p class="mt-2 font-mono text-sm text-slate-500 dark:text-slate-400">
-        {SITE.headline} &middot; {SITE.location}
+
+      <p
+        class="mt-4 font-display text-sm font-light uppercase tracking-[0.22em] text-[var(--fg-muted)] sm:text-base"
+        data-hero-fade
+      >
+        {SITE.headline}
       </p>
 
-      <div class="mt-6 max-w-3xl space-y-4 text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
+      <div class="mt-6 h-px w-full max-w-lg bg-[var(--border-strong)]" data-draw-line></div>
+
+      <div class="mt-6 max-w-3xl text-sm leading-relaxed text-[var(--fg-secondary)] sm:text-base" data-hero-fade>
         <p>
-          I am an Aerospace Engineer specializing in <strong>fluid mechanics, computational fluid dynamics (CFD),
-          numerical methods, and scientific computing in Python</strong>. My work focuses on translating classical
-          continuum-mechanics formulations into clean, modular, and rigorously verified computational tools.
-        </p>
-        <p>
-          Rather than treating simulation code as a black box, I emphasize mathematical clarity, physical
-          interpretation, and automated verification against analytical and canonical textbook benchmarks—building
-          transparent engineering workflows that bridge first-principles theory and interactive analysis.
+          <strong class="font-medium text-[var(--fg)]">{SITE.headline}.</strong> Personal technical portfolio
+          documenting physics-based solvers, numerical benchmarks, and scientific computing workflows.
         </p>
       </div>
     </section>
 
-    <!-- Education & Background -->
-    <section class="mt-10">
-      <h2 class="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">
-        Education &amp; Engineering Focus
-      </h2>
+    <!-- Background & Engineering Focus -->
+    <section class="mt-14">
+      <div class="mb-6 flex items-center gap-3" data-reveal>
+        <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+        <h2 class="eyebrow-tech">Role &amp; Engineering Focus</h2>
+      </div>
 
-      <div class="mt-5 grid gap-4 md:grid-cols-2">
-        <div class="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/60">
-          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400">
-            Aerospace Engineering
-          </span>
-          <h3 class="mt-1.5 text-base font-semibold text-slate-900 dark:text-slate-100">
-            ETSIAE — Universidad Politécnica de Madrid (UPM)
-          </h3>
-          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Core training in viscous fluid mechanics, aerodynamics, heat transfer, thermodynamics, and numerical
-            simulation of aerospace systems.
-          </p>
-          <!-- TODO: Add exact degree title, graduation years, or thesis details if desired -->
+      <div class="grid items-stretch gap-6 md:grid-cols-2" data-reveal-group>
+        <div data-reveal-item class="editorial-card corner-brackets h-full p-6 sm:p-7">
+          <div class="relative z-10">
+            <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+              <span class="eyebrow-tech">Current Role</span>
+              <span class="orano-index-box">01</span>
+            </div>
+            <h3 class="mt-5 font-display text-lg font-medium uppercase tracking-[0.1em] text-[var(--fg)]">
+              {SITE.headline}
+            </h3>
+            <p class="mt-2.5 text-sm leading-relaxed text-[var(--fg-secondary)]">
+              Aerospace engineering in Spain, applying analytical rigor, numerical methods, and computational
+              modeling to complex engineering challenges.
+            </p>
+          </div>
         </div>
 
-        <div class="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/60">
-          <span class="font-mono text-xs font-semibold text-sky-600 dark:text-sky-400">
-            Computational Methodology
-          </span>
-          <h3 class="mt-1.5 text-base font-semibold text-slate-900 dark:text-slate-100">
-            Verified Physics-Based Solvers
-          </h3>
-          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Development of object-oriented Python frameworks pairing boundary-value ODE/PDE solvers with automated
-            regression suites, publication-ready plots, and web-native interactive visualizers.
-          </p>
+        <div data-reveal-item class="editorial-card corner-brackets h-full p-6 sm:p-7">
+          <div class="relative z-10">
+            <div class="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
+              <span class="eyebrow-tech">Computational Methodology</span>
+              <span class="orano-index-box">02</span>
+            </div>
+            <h3 class="mt-5 font-display text-lg font-medium uppercase tracking-[0.1em] text-[var(--fg)]">
+              Verified Physics-Based Solvers
+            </h3>
+            <p class="mt-2.5 text-sm leading-relaxed text-[var(--fg-secondary)]">
+              Development of object-oriented Python frameworks pairing boundary-value ODE/PDE solvers with automated
+              regression suites, publication-ready plots, and web-native interactive visualizers.
+            </p>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- Technical Stack -->
-    <section class="mt-12">
-      <h2 class="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">
-        Technical Stack
-      </h2>
+    <section class="mt-16">
+      <div class="mb-6 flex items-center gap-3" data-reveal>
+        <span class="h-3.5 w-[2px] bg-[var(--accent-strong)]" aria-hidden="true"></span>
+        <h2 class="eyebrow-tech">Technical Stack</h2>
+      </div>
 
-      <div class="mt-5 grid gap-4 md:grid-cols-3">
+      <div class="grid gap-6 md:grid-cols-3" data-reveal-group>
         {
           skillGroups.map((group) => (
-            <div class="rounded-2xl border border-slate-200/90 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/60">
-              <h3 class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">
-                {group.category}
-              </h3>
-              <ul class="mt-4 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
-                {group.items.map((item) => (
-                  <li class="flex items-start gap-2">
-                    <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500/80"></span>
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
+            <div data-reveal-item class="editorial-card corner-brackets p-6">
+              <div class="relative z-10">
+                <div class="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
+                  <h3 class="font-display text-xs font-medium uppercase tracking-[0.16em] text-[var(--fg)]">
+                    {group.category}
+                  </h3>
+                  <span class="font-mono text-[11px] text-[var(--fg-muted)]">{group.code}</span>
+                </div>
+                <ul class="mt-5 space-y-3 text-sm text-[var(--fg-secondary)]">
+                  {group.items.map((item) => (
+                    <li class="flex items-start gap-2.5">
+                      <span class="mt-2 h-1.5 w-1.5 shrink-0 bg-[var(--accent-strong)]"></span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           ))
         }
@@ -128,84 +147,88 @@ const skillGroups = [
     </section>
 
     <!-- CV Download & Direct Contact -->
-    <section id="cv" class="mt-12 scroll-mt-24">
+    <section id="cv" class="mt-16 scroll-mt-24" data-reveal-group>
       <div class="grid gap-6 md:grid-cols-2">
         <!-- CV Card -->
-        <div class="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/60">
-          <span class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-            Curriculum Vitae
-          </span>
-          <h2 class="mt-2 text-lg font-semibold text-slate-950 dark:text-white">
-            Download Full CV (PDF)
-          </h2>
-          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Complete academic background, technical experience, and computational engineering projects in a
-            printable single-document format.
-          </p>
-          <div class="mt-5 flex flex-wrap items-center gap-3">
-            <a
-              href={SITE.links.cv}
-              download
-              class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-            >
-              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-linecap="round" stroke-linejoin="round"></path>
-                <polyline points="7 10 12 15 17 10" stroke-linecap="round" stroke-linejoin="round"></polyline>
-                <line x1="12" y1="15" x2="12" y2="3" stroke-linecap="round"></line>
-              </svg>
-              Download CV (.pdf)
-            </a>
-            <span class="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-              Place PDF at public/cv/Jorge_Perez_Escudero_CV.pdf
-            </span>
+        <div data-reveal-item class="editorial-card corner-brackets orano-hatch p-7">
+          <div class="relative z-10">
+            <span class="eyebrow-tech">Curriculum Vitae</span>
+            <h2 class="display-heading mt-3 text-xl text-[var(--fg)]">
+              Download Full CV (PDF)
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
+              Complete academic background, aerospace engineering experience, and computational projects in a
+              printable single-document format.
+            </p>
+            <div class="mt-6 flex flex-wrap items-center gap-4">
+              <a
+                href={SITE.links.cv}
+                download
+                data-magnetic
+                data-cursor-label="PDF"
+                class="btn-primary"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-linecap="square"></path>
+                  <polyline points="7 10 12 15 17 10" stroke-linecap="square"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3" stroke-linecap="square"></line>
+                </svg>
+                <span>Download CV</span>
+              </a>
+              <span class="font-mono text-[11px] text-[var(--fg-muted)]">
+                public/cv/Jorge_Perez_Escudero_CV.pdf
+              </span>
+            </div>
           </div>
         </div>
 
         <!-- Contact Card -->
-        <div class="rounded-2xl border border-slate-200/90 bg-white p-6 dark:border-slate-800 dark:bg-slate-900/60">
-          <span class="font-mono text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-            Contact &amp; Links
-          </span>
-          <h2 class="mt-2 text-lg font-semibold text-slate-950 dark:text-white">
-            Get in Touch
-          </h2>
-          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Open to discussions on fluid mechanics, CFD, numerical solver development, and aerospace engineering
-            opportunities.
-          </p>
-          <ul class="mt-5 space-y-2.5 font-mono text-xs">
-            <li>
-              <a
-                href={`mailto:${SITE.links.email}`}
-                class="inline-flex items-center gap-2 text-slate-700 transition hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-400"
-              >
-                <span class="text-slate-400 dark:text-slate-600">EMAIL</span>
-                <span>{SITE.links.email}</span>
-              </a>
-            </li>
-            <li>
-              <a
-                href={SITE.links.linkedin}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 text-slate-700 transition hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-400"
-              >
-                <span class="text-slate-400 dark:text-slate-600">LINKEDIN</span>
-                <span>Jorge Pérez Escudero &nearr;</span>
-              </a>
-            </li>
-            <li>
-              <a
-                href={SITE.links.github}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 text-slate-700 transition hover:text-sky-600 dark:text-slate-300 dark:hover:text-sky-400"
-              >
-                <span class="text-slate-400 dark:text-slate-600">GITHUB</span>
-                <span>github.com/{SITE.handle} &nearr;</span>
-              </a>
-            </li>
-          </ul>
+        <div data-reveal-item class="editorial-card corner-brackets p-7">
+          <div class="relative z-10">
+            <span class="eyebrow-tech">Contact &amp; Links</span>
+            <h2 class="display-heading mt-3 text-xl text-[var(--fg)]">
+              Get in Touch
+            </h2>
+            <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
+              Connect for discussions on aerospace engineering, fluid mechanics, CFD, and numerical simulation.
+            </p>
+            <ul class="mt-6 space-y-3 font-mono text-xs">
+              <li>
+                <a
+                  href={`mailto:${SITE.links.email}`}
+                  data-cursor-label="MAIL"
+                  class="inline-flex items-center gap-3 text-[var(--fg-secondary)] transition-colors hover:text-[var(--fg)]"
+                >
+                  <span class="w-20 text-[var(--fg-muted)]">EMAIL //</span>
+                  <span>{SITE.links.email}</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href={SITE.links.linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-cursor-label="LINKEDIN"
+                  class="inline-flex items-center gap-3 text-[var(--fg-secondary)] transition-colors hover:text-[var(--fg)]"
+                >
+                  <span class="w-20 text-[var(--fg-muted)]">LINKEDIN //</span>
+                  <span>Jorge P&eacute;rez Escudero &nearr;</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href={SITE.links.github}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-cursor-label="GITHUB"
+                  class="inline-flex items-center gap-3 text-[var(--fg-secondary)] transition-colors hover:text-[var(--fg)]"
+                >
+                  <span class="w-20 text-[var(--fg-muted)]">GITHUB //</span>
+                  <span>github.com/{SITE.handle} &nearr;</span>
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
       </div>
     </section>
