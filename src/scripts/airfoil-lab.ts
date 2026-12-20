@@ -11,8 +11,11 @@ import {
   buildNaca4Code,
   type AirfoilSolveResult,
   type AirfoilSpec,
+  type AirfoilThermalInput,
+  type AirfoilThermalResult,
   type PolarPoint,
   type RepanelMode,
+  type ThermalBC,
 } from '@/lib/simulations/airfoil';
 import type { WorkerRequest, WorkerResponse } from '@/lib/simulations/airfoil/worker';
 import {
@@ -29,6 +32,7 @@ import {
   hitTestPolarAlpha,
   type BLSecondaryMetric,
   type ChartTab,
+  type ThermalChartView,
 } from './airfoil-charts';
 import { drawAirfoilViewport, screenXToAirfoilX } from './airfoil-viewport';
 
@@ -57,10 +61,20 @@ interface LabState {
   tunnel: WindTunnelConditionInput;
   chartTab: ChartTab;
   blMetric: BLSecondaryMetric;
+  thermalView: ThermalChartView;
   blScale: number;
+  thermalNormalScale: number;
   showCpVectors: boolean;
   showStreamlines: boolean;
+  showThermalField: boolean;
   showInviscidCp: boolean;
+  thermalEnabled: boolean;
+  thermalBC: ThermalBC;
+  tWallK: number;
+  qWallWm2: number;
+  prOverride: number | null;
+  prTurb: number;
+  includeRecovery: boolean;
   probeX: number;
   polarMin: number;
   polarMax: number;
@@ -134,10 +148,20 @@ export function mountAirfoilLab() {
     },
     chartTab: 'cp',
     blMetric: 'delta_star',
+    thermalView: 'h',
     blScale: 12,
+    thermalNormalScale: 4,
     showCpVectors: false,
     showStreamlines: true,
+    showThermalField: false,
     showInviscidCp: true,
+    thermalEnabled: false,
+    thermalBC: 'const_temp',
+    tWallK: 320,
+    qWallWm2: 500,
+    prOverride: null,
+    prTurb: 0.85,
+    includeRecovery: false,
     probeX: 0.35,
     polarMin: -4,
     polarMax: 12,
@@ -145,13 +169,16 @@ export function mountAirfoilLab() {
   };
 
   let lastValidResult: AirfoilSolveResult | null = null;
+  let lastThermalResult: AirfoilThermalResult | null = null;
   let lastResultConverged = true;
   let polarPoints: PolarPoint[] = [];
   let polarRunning = false;
   let activePolarId = 0;
   let solveSeq = 0;
   let latestDispatchedSolve = 0;
+  let latestDispatchedThermal = 0;
   let debounceTimer: number | null = null;
+  let thermalDebounceTimer: number | null = null;
   let isFlipping = false;
   let draggingVp1 = false;
   let draggingVp2 = false;
@@ -192,7 +219,15 @@ export function mountAirfoilLab() {
     };
   }
 
-  function getActiveFlow(): { Re: number; Ma: number; qPa: number; chordM: number; Vms: number } {
+  function getActiveFlow(): {
+    Re: number;
+    Ma: number;
+    qPa: number;
+    chordM: number;
+    Vms: number;
+    tInfK: number;
+    pInfPa: number;
+  } {
     if (state.cardMode === 'tunnel') {
       if (state.tunnelSubMode === 'isa') {
         const fs = computeISAFlightState(state.flight);
@@ -202,6 +237,8 @@ export function mountAirfoilLab() {
           qPa: fs.dynamicPressurePa,
           chordM: fs.chordLengthM,
           Vms: fs.airspeedMs,
+          tInfK: state.flight.oatC + 273.15,
+          pInfPa: fs.pressureHpa * 100,
         };
       }
       const wt = computeTunnelFlowCondition(state.tunnel);
@@ -211,9 +248,11 @@ export function mountAirfoilLab() {
         qPa: wt.dynamicPressurePa,
         chordM: wt.chordLengthM,
         Vms: wt.velocityMs,
+        tInfK: wt.tempC + 273.15,
+        pInfPa: wt.pressureHpa * 100,
       };
     }
-    // Card 01 uses standard sea-level air solely to estimate reference forces when needed
+    // Card 01 defaults to reference sea-level air (T_inf = 300 K, P_inf = 101325 Pa matching thermal_bl.py)
     const a0 = 340.294;
     const rho0 = 1.225;
     const vRef = state.mach > 0.01 ? state.mach * a0 : 32;
@@ -223,6 +262,26 @@ export function mountAirfoilLab() {
       qPa: 0.5 * rho0 * vRef * vRef,
       chordM: 1.0,
       Vms: vRef,
+      tInfK: 300.0,
+      pInfPa: 101325.0,
+    };
+  }
+
+  function buildThermalInput(highRes: boolean): AirfoilThermalInput {
+    const flow = getActiveFlow();
+    return {
+      chord_m: flow.chordM,
+      T_inf: flow.tInfK,
+      P_inf: flow.pInfPa,
+      Re: flow.Re,
+      thermal_bc: state.thermalBC,
+      T_wall: state.tWallK,
+      q_wall: state.qWallWm2,
+      Pr: state.prOverride,
+      Pr_t: state.prTurb,
+      n_eta: highRes ? 160 : 90,
+      substeps: highRes ? 2 : 1,
+      include_recovery: state.includeRecovery,
     };
   }
 
@@ -236,6 +295,9 @@ export function mountAirfoilLab() {
         blScale: state.blScale,
         showCpVectors: state.showCpVectors,
         showStreamlines: state.showStreamlines,
+        showThermalField: state.thermalEnabled && state.showThermalField,
+        thermalNormalScale: state.thermalNormalScale,
+        thermal: state.thermalEnabled ? lastThermalResult : null,
         probeX: state.probeX,
       },
       !lastResultConverged
@@ -243,6 +305,8 @@ export function mountAirfoilLab() {
     drawAirfoilCharts(vp2Ctx!, vp2W, vp2H, lastValidResult, {
       tab: state.chartTab,
       blMetric: state.blMetric,
+      thermalView: state.thermalView,
+      thermal: state.thermalEnabled ? lastThermalResult : null,
       showInviscidCp: state.showInviscidCp,
       probeX: state.probeX,
       polarPoints,
@@ -274,14 +338,15 @@ export function mountAirfoilLab() {
   function renderAlerts(res: AirfoilSolveResult) {
     const container = el('af-alerts-bar');
     if (!container) return;
-    if (res.alerts.length === 0) {
+    const thWarnings = state.thermalEnabled && lastThermalResult ? lastThermalResult.warnings : [];
+    if (res.alerts.length === 0 && thWarnings.length === 0) {
       container.innerHTML =
         `<span class="inline-flex items-center gap-1.5 border border-[#1f7a4d]/40 bg-[#1f7a4d]/10 px-2.5 py-1 font-mono text-[10px] text-[#1f7a4d] dark:border-[#65c18c]/40 dark:bg-[#65c18c]/10 dark:text-[#65c18c]">` +
         `<span class="h-1.5 w-1.5 bg-current"></span>ATTACHED · SUBSONIC · CONVERGED</span>`;
       return;
     }
 
-    container.innerHTML = res.alerts
+    const aeroHtml = res.alerts
       .map((a) => {
         const cls =
           a.severity === 'critical'
@@ -292,6 +357,48 @@ export function mountAirfoilLab() {
         return `<span title="${a.detail.replace(/"/g, '&quot;')}" class="inline-flex items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] ${cls}"><span class="h-1.5 w-1.5 bg-current"></span><strong>${a.title}</strong></span>`;
       })
       .join('');
+
+    const thHtml = thWarnings
+      .map((w) => {
+        const sideLbl = w.startsWith('upper') ? 'Thermal FLARE (Upper)' : 'Thermal FLARE (Lower)';
+        return `<span title="${w.replace(/"/g, '&quot;')}" class="inline-flex items-center gap-1.5 border border-[#c85a2b]/50 bg-[#c85a2b]/10 px-2.5 py-1 font-mono text-[10px] text-[#c85a2b] dark:border-[#e88d55]/50 dark:bg-[#e88d55]/10 dark:text-[#e88d55]"><span class="h-1.5 w-1.5 bg-current"></span><strong>${sideLbl}</strong></span>`;
+      })
+      .join('');
+
+    container.innerHTML = aeroHtml + thHtml;
+  }
+
+  function updateThermalTelemetry(th: AirfoilThermalResult | null) {
+    const set = (id: string, text: string) => {
+      const node = el(id);
+      if (node) node.textContent = text;
+    };
+    if (!th) {
+      set('af-th-out-q', '—');
+      set('af-th-out-q-split', 'U: — · L: —');
+      set('af-th-out-hmean', '—');
+      set('af-th-out-nucmean', 'Nu_c = —');
+      set('af-th-out-hstag', '—');
+      set('af-th-out-nucstag', 'Nu_c,0 = —');
+      set('af-th-out-twrange', '—');
+      set('af-th-out-ebal', 'E_bal = —');
+      return;
+    }
+    const sm = th.summary;
+    set('af-th-out-q', `${sm.Q_total_W_per_m.toFixed(1)} W/m`);
+    set('af-th-out-q-split', `U: ${sm.Q_upper_W_per_m.toFixed(1)} · L: ${sm.Q_lower_W_per_m.toFixed(1)}`);
+    set('af-th-out-hmean', `${sm.h_mean_W_m2K.toFixed(2)} W/(m²·K)`);
+    set('af-th-out-nucmean', `Nu_c = ${sm.Nu_c_mean.toFixed(1)}`);
+    set('af-th-out-hstag', `${sm.h_stag_W_m2K.toFixed(2)} W/(m²·K)`);
+    set('af-th-out-nucstag', `Nu_c,0 = ${sm.Nu_c_stag.toFixed(0)}`);
+    set('af-th-out-twrange', `${sm.T_wall_min_K.toFixed(1)} – ${sm.T_wall_max_K.toFixed(1)} K`);
+    if (th.include_recovery) {
+      set('af-th-out-ebal', `T_aw recovery · Pr=${th.fluid.Pr.toFixed(3)}`);
+    } else {
+      const eMax = Math.max(sm.energy_err_upper, sm.energy_err_lower);
+      set('af-th-out-ebal', `E_bal = ${Number.isFinite(eMax) ? eMax.toExponential(1) : '—'} · Pr=${th.fluid.Pr.toFixed(3)}`);
+    }
+    if (lastValidResult) renderAlerts(lastValidResult);
   }
 
   function updateTelemetry(res: AirfoilSolveResult) {
@@ -522,6 +629,7 @@ export function mountAirfoilLab() {
     });
     el('af-ctrl-cp-inv')?.classList.toggle('hidden', state.chartTab !== 'cp');
     el('af-ctrl-bl-metric')?.classList.toggle('hidden', state.chartTab !== 'bl');
+    el('af-ctrl-thermal-view')?.classList.toggle('hidden', state.chartTab !== 'thermal');
     el('af-polar-bar')?.classList.toggle('hidden', state.chartTab !== 'polar');
 
     root!.querySelectorAll<HTMLButtonElement>('[data-af-blm]').forEach((btn) => {
@@ -530,6 +638,53 @@ export function mountAirfoilLab() {
       btn.classList.toggle('text-[var(--accent-contrast)]', active);
       btn.classList.toggle('text-[var(--fg-muted)]', !active);
     });
+
+    root!.querySelectorAll<HTMLButtonElement>('[data-af-thv]').forEach((btn) => {
+      const active = btn.dataset.afThv === state.thermalView;
+      btn.classList.toggle('bg-[var(--accent-strong)]', active);
+      btn.classList.toggle('text-[var(--accent-contrast)]', active);
+      btn.classList.toggle('text-[var(--fg-muted)]', !active);
+    });
+
+    // Thermal BL controls & source tag
+    const thToggle = el<HTMLButtonElement>('af-btn-thermal-toggle');
+    if (thToggle) {
+      thToggle.setAttribute('aria-pressed', String(state.thermalEnabled));
+      thToggle.textContent = state.thermalEnabled ? 'Thermal BL: ON' : 'Thermal BL: OFF';
+      thToggle.classList.toggle('bg-[var(--accent-strong)]', state.thermalEnabled);
+      thToggle.classList.toggle('text-[var(--accent-contrast)]', state.thermalEnabled);
+      thToggle.classList.toggle('border-[var(--accent-strong)]', state.thermalEnabled);
+      thToggle.classList.toggle('bg-[var(--bg-elevated)]', !state.thermalEnabled);
+      thToggle.classList.toggle('text-[var(--fg)]', !state.thermalEnabled);
+    }
+    el('af-thermal-controls')?.classList.toggle('hidden', !state.thermalEnabled);
+    el('af-thermal-kpis')?.classList.toggle('hidden', !state.thermalEnabled);
+    const flow = getActiveFlow();
+    setText(
+      'af-thermal-src-tag',
+      `c = ${flow.chordM.toFixed(2)} m · T_∞ = ${flow.tInfK.toFixed(1)} K · P_∞ = ${(flow.pInfPa / 100).toFixed(0)} hPa`
+    );
+    root!.querySelectorAll<HTMLButtonElement>('[data-af-thbc]').forEach((btn) => {
+      const active = btn.dataset.afThbc === state.thermalBC;
+      btn.classList.toggle('bg-[var(--accent-strong)]', active);
+      btn.classList.toggle('text-[var(--accent-contrast)]', active);
+      btn.classList.toggle('border-[var(--accent-strong)]', active);
+      btn.classList.toggle('text-[var(--fg-muted)]', !active);
+      btn.classList.toggle('border-[var(--border)]', !active);
+    });
+    el('af-th-tw-wrap')?.classList.toggle('hidden', state.thermalBC !== 'const_temp');
+    el('af-th-qw-wrap')?.classList.toggle('hidden', state.thermalBC !== 'const_flux');
+    setVal('af-slider-tw', String(Math.round(state.tWallK)));
+    setVal('af-input-tw', String(Math.round(state.tWallK)));
+    setVal('af-slider-qw', String(Math.round(state.qWallWm2)));
+    setVal('af-input-qw', String(Math.round(state.qWallWm2)));
+    setVal('af-slider-prt', state.prTurb.toFixed(2));
+    setText('af-val-prt', state.prTurb.toFixed(2));
+    const chkRec = el<HTMLInputElement>('af-chk-recovery');
+    if (chkRec) chkRec.checked = state.includeRecovery;
+
+    el('af-select-blscale')?.classList.toggle('hidden', state.thermalEnabled && state.showThermalField);
+    el('af-select-thscale')?.classList.toggle('hidden', !(state.thermalEnabled && state.showThermalField));
 
     const toggleStyle = (btnId: string, on: boolean) => {
       const btn = el<HTMLButtonElement>(btnId);
@@ -540,9 +695,31 @@ export function mountAirfoilLab() {
       btn.classList.toggle('border-[var(--border)]', !on);
       btn.classList.toggle('text-[var(--fg-muted)]', !on);
     };
+    toggleStyle('af-btn-thermal-overlay', state.thermalEnabled && state.showThermalField);
     toggleStyle('af-btn-cpvec', state.showCpVectors);
     toggleStyle('af-btn-stream', state.showStreamlines);
     toggleStyle('af-btn-cpinv', state.showInviscidCp);
+  }
+
+  function scheduleThermalOnly(highRes: boolean, delayMs = 0) {
+    if (!state.thermalEnabled) return;
+    if (thermalDebounceTimer !== null) {
+      window.clearTimeout(thermalDebounceTimer);
+      thermalDebounceTimer = null;
+    }
+    const fire = () => {
+      if (!worker || !lastValidResult?.converged) return;
+      const id = ++solveSeq;
+      latestDispatchedThermal = id;
+      const req: WorkerRequest = {
+        type: 'solve_thermal',
+        id,
+        thermal: buildThermalInput(highRes),
+      };
+      worker.postMessage(req);
+    };
+    if (delayMs > 0) thermalDebounceTimer = window.setTimeout(fire, delayMs);
+    else fire();
   }
 
   function scheduleSolve(highRes: boolean, delayMs = 0) {
@@ -555,6 +732,7 @@ export function mountAirfoilLab() {
       const flow = getActiveFlow();
       const id = ++solveSeq;
       latestDispatchedSolve = id;
+      if (state.thermalEnabled) latestDispatchedThermal = id;
       const badge = el('af-status-badge');
       if (badge) badge.textContent = 'SOLVING…';
       const req: WorkerRequest = {
@@ -573,6 +751,7 @@ export function mountAirfoilLab() {
             ? { upper: state.tripUpper, lower: state.tripLower }
             : undefined,
         },
+        thermal: state.thermalEnabled ? buildThermalInput(highRes) : undefined,
       };
       worker.postMessage(req);
     };
@@ -639,6 +818,10 @@ export function mountAirfoilLab() {
         if (res.converged) {
           lastValidResult = res;
           lastResultConverged = true;
+          if (msg.thermal !== undefined && msg.id >= latestDispatchedThermal) {
+            lastThermalResult = msg.thermal;
+            updateThermalTelemetry(lastThermalResult);
+          }
         } else {
           lastResultConverged = false;
           if (!lastValidResult && res.geometry.x.length > 0) {
@@ -646,6 +829,15 @@ export function mountAirfoilLab() {
           }
         }
         updateTelemetry(res);
+        renderCanvases();
+      } else if (msg.type === 'thermal_done') {
+        if (msg.id < latestDispatchedThermal) return; // Discard stale out-of-order thermal solve
+        if (msg.result) {
+          lastThermalResult = msg.result;
+          updateThermalTelemetry(lastThermalResult);
+        } else if (msg.message) {
+          console.warn(msg.message);
+        }
         renderCanvases();
       } else if (msg.type === 'polar_progress' && msg.id === activePolarId) {
         polarPoints.push(msg.point);
@@ -987,6 +1179,39 @@ export function mountAirfoilLab() {
   });
 
   // Viewport overlays & tabs
+  const enableThermalAndSolve = (showField = false) => {
+    if (!state.thermalEnabled) {
+      state.thermalEnabled = true;
+      if (showField) state.showThermalField = true;
+      syncUI();
+      scheduleThermalOnly(true);
+      return true;
+    }
+    return false;
+  };
+
+  on(el('af-btn-thermal-toggle'), 'click', () => {
+    state.thermalEnabled = !state.thermalEnabled;
+    if (state.thermalEnabled) {
+      state.showThermalField = true;
+      syncUI();
+      scheduleThermalOnly(true);
+    } else {
+      syncUI();
+      if (lastValidResult) renderAlerts(lastValidResult);
+      renderCanvases();
+    }
+  });
+  on(el('af-btn-thermal-overlay'), 'click', () => {
+    if (enableThermalAndSolve(true)) return;
+    state.showThermalField = !state.showThermalField;
+    syncUI();
+    renderCanvases();
+  });
+  on(el('af-select-thscale'), 'change', (ev: Event) => {
+    state.thermalNormalScale = Number((ev.target as HTMLSelectElement).value);
+    renderCanvases();
+  });
   on(el('af-btn-cpvec'), 'click', () => {
     state.showCpVectors = !state.showCpVectors;
     syncUI();
@@ -1009,6 +1234,14 @@ export function mountAirfoilLab() {
   root.querySelectorAll<HTMLButtonElement>('[data-af-tab]').forEach((btn) => {
     on(btn, 'click', () => {
       state.chartTab = btn.dataset.afTab as ChartTab;
+      if (state.chartTab === 'thermal' && !state.thermalEnabled) {
+        state.thermalEnabled = true;
+        state.showThermalField = true;
+        syncUI();
+        scheduleThermalOnly(true);
+        renderCanvases();
+        return;
+      }
       syncUI();
       renderCanvases();
     });
@@ -1019,6 +1252,85 @@ export function mountAirfoilLab() {
       syncUI();
       renderCanvases();
     });
+  });
+  root.querySelectorAll<HTMLButtonElement>('[data-af-thv]').forEach((btn) => {
+    on(btn, 'click', () => {
+      state.thermalView = btn.dataset.afThv as ThermalChartView;
+      syncUI();
+      renderCanvases();
+    });
+  });
+
+  // Thermal BL BC & parameter controls (cached aero: zero mfoil re-run!)
+  root.querySelectorAll<HTMLButtonElement>('[data-af-thbc]').forEach((btn) => {
+    on(btn, 'click', () => {
+      state.thermalBC = btn.dataset.afThbc as ThermalBC;
+      syncUI();
+      scheduleThermalOnly(true);
+    });
+  });
+  const twSlider = el<HTMLInputElement>('af-slider-tw');
+  const twInput = el<HTMLInputElement>('af-input-tw');
+  on(twSlider, 'input', () => {
+    state.tWallK = Number(twSlider!.value);
+    syncUI();
+    scheduleThermalOnly(false, 25);
+  });
+  on(twSlider, 'change', () => scheduleThermalOnly(true));
+  on(twInput, 'input', () => {
+    const v = parseFloat(twInput!.value);
+    if (!Number.isFinite(v)) return;
+    state.tWallK = Math.max(200, Math.min(600, v));
+    syncUI();
+    scheduleThermalOnly(false, 45);
+  });
+  on(twInput, 'change', () => scheduleThermalOnly(true));
+
+  const qwSlider = el<HTMLInputElement>('af-slider-qw');
+  const qwInput = el<HTMLInputElement>('af-input-qw');
+  on(qwSlider, 'input', () => {
+    state.qWallWm2 = Number(qwSlider!.value);
+    syncUI();
+    scheduleThermalOnly(false, 25);
+  });
+  on(qwSlider, 'change', () => scheduleThermalOnly(true));
+  on(qwInput, 'input', () => {
+    const v = parseFloat(qwInput!.value);
+    if (!Number.isFinite(v)) return;
+    state.qWallWm2 = Math.max(-5000, Math.min(15000, v));
+    syncUI();
+    scheduleThermalOnly(false, 45);
+  });
+  on(qwInput, 'change', () => scheduleThermalOnly(true));
+
+  const prInput = el<HTMLInputElement>('af-input-pr');
+  on(prInput, 'input', () => {
+    const raw = prInput!.value.trim();
+    if (!raw) {
+      state.prOverride = null;
+      scheduleThermalOnly(false, 60);
+      return;
+    }
+    const v = parseFloat(raw);
+    if (Number.isFinite(v) && v >= 0.05 && v <= 20) {
+      state.prOverride = v;
+      scheduleThermalOnly(false, 60);
+    }
+  });
+  on(prInput, 'change', () => scheduleThermalOnly(true));
+
+  const prtSlider = el<HTMLInputElement>('af-slider-prt');
+  on(prtSlider, 'input', () => {
+    state.prTurb = Number(prtSlider!.value);
+    syncUI();
+    scheduleThermalOnly(false, 25);
+  });
+  on(prtSlider, 'change', () => scheduleThermalOnly(true));
+
+  const recChk = el<HTMLInputElement>('af-chk-recovery');
+  on(recChk, 'change', () => {
+    state.includeRecovery = Boolean(recChk!.checked);
+    scheduleThermalOnly(true);
   });
 
   // Polar sweep controls
@@ -1106,6 +1418,7 @@ export function mountAirfoilLab() {
 
   cleanupFn = () => {
     if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+    if (thermalDebounceTimer !== null) window.clearTimeout(thermalDebounceTimer);
     cancelPolarSweep();
     worker?.terminate();
     worker = null;

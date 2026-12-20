@@ -23,3 +23,16 @@ export {
   solvePolar,
 } from './solver.ts';
 export { inviscidVelocity, buildGamma } from './panel.ts';
+export {
+  createAirProperties,
+  solveAirfoilThermalBL,
+  solveFalknerSkanODE,
+  solveFalknerSkanThermalExact,
+  solveThermalSurface,
+  type AirfoilThermalInput,
+  type AirfoilThermalResult,
+  type FluidProperties,
+  type ThermalBC,
+  type ThermalSummary,
+  type ThermalSurfaceResult,
+} from './thermal.ts';

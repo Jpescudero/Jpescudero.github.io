@@ -1,7 +1,7 @@
 ---
 title: "2D Airfoil Aerodynamics & Boundary-Layer Lab"
-subtitle: "Live Coupled Inviscid–Viscous Solver (mfoil TS Port) · NACA & Custom .dat · Web Worker Polars"
-summary: "Interactive 2D airfoil simulator running a pure TypeScript port of Krzysztof Fidkowski's MIT-licensed mfoil coupled panel + integral boundary-layer solver directly in your browser—built for fast pre-wind-tunnel orders of magnitude."
+subtitle: "Live Coupled Inviscid–Viscous Solver (mfoil TS Port) · 2D Thermal BL · Web Worker Polars"
+summary: "Interactive 2D airfoil simulator running a pure TypeScript port of Krzysztof Fidkowski's MIT-licensed mfoil coupled panel + integral boundary-layer solver paired with a validated 2D finite-volume thermal boundary-layer solver (const T_w and const q_w) directly in your browser."
 date: 2026-12-20
 featured: true
 status: "finished"
@@ -28,7 +28,7 @@ metrics:
 interactiveLab:
   id: "airfoil-boundary-layer"
   title: "Live 2D Airfoil & Boundary-Layer Simulator"
-  description: "Evaluate parametric NACA 4/5-digit sections or upload any Selig/Lednicer .dat airfoil in real time—complete with free e^N or forced x_tr transition, wind-tunnel/ISA flight conversion, -Cp(x), BL distributions, and Web Worker polars."
+  description: "Evaluate parametric NACA 4/5-digit sections or upload any Selig/Lednicer .dat airfoil in real time—complete with free e^N or forced x_tr transition, wind-tunnel/ISA flight conversion, one-way coupled 2D thermal BL (const T_w / const q_w), -Cp(x), BL distributions, and Web Worker polars."
   phase: "live"
   engine: "ts-solver"
   parameters:
@@ -60,8 +60,9 @@ This laboratory extends the flat-plate boundary-layer solver to **arbitrary lift
 - **Exact Schur-complement global Newton step**: By exploiting the block-bidiagonal structure of the boundary-layer residual Jacobian along lower, upper, and wake surfaces, the dense LU factorization is reduced from `(4·Nsys)²` (`~920×920`) down to `Nsys²` (`~230×230`) while remaining mathematically exact to machine precision (`~10⁻¹²` vs `spsolve`).
 - **Wind tunnel & ISA flight orders of magnitude**: Flip to **Card 02** to drive the solver directly from tunnel velocity, chord, temperature, and pressure—or standard ICAO ISA flight altitude and Pitot airspeed via `isaAtmosphere.ts`—returning `CL`, `CD` (`CD_f` vs `CD_p`), `L/D`, `Cm`, spanwise loads `L'` / `D'` [N/m], and quick physical alerts (laminar separation bubbles, `M_crit` proximity, and trailing-edge separation).
 - **Non-blocking polar sweeps**: Switch Viewport 02 to the **Polar** tab to run two-branch continuation sweeps (`CL(α)` and `CL–CD`) on demand in the background Worker, with live progress, cancellation, and click-to-jump operating points.
+- **2D Thermal Boundary Layer (`const T_w` / `const q_w`)**: Toggle **Thermal BL** (or click the **T(x,y)** overlay / **Thermal** chart tab) to solve the parabolic finite-volume energy equation around both surfaces directly from the cached aerodynamic solution—complete with Hiemenz stagnation initialization, Falkner–Skan laminar scaling, Cebeci–Smith turbulent eddy diffusivity, FLARE-like clamping on LSB/separated stations, optional adiabatic recovery `T_aw(s)`, `h(x)`/`Nu_c(x)`/`q_w(x)`/`T_w(x)`, `δ_T,99` vs `δ_99`, and `θ(n)` profiles.
 
-> **Complete mathematical formulation, Python source, and XFOIL 6.99 benchmarks** live in [`Jpescudero/Xfoil_Matlab`](https://github.com/Jpescudero/Xfoil_Matlab). This Phase 1 module focuses strictly on 2D subsonic aerodynamics and boundary-layer analysis (icing accretion & IPS thermal protection will be published as a separate project).
+> **Complete mathematical formulation, Python source, and XFOIL 6.99 benchmarks** live in [`Jpescudero/Xfoil_Matlab`](https://github.com/Jpescudero/Xfoil_Matlab). Icing accretion & IPS thermal protection will be published as a separate project.
 
 ---
 
@@ -74,6 +75,7 @@ The pure TypeScript engine (`src/lib/simulations/airfoil/`) is verified automati
 - `|ΔCm| < 5×10⁻⁷` (requirement: `< 1×10⁻⁴`)
 - `|Δx_tr| < 5×10⁻⁷` (requirement: `< 1×10⁻³`)
 - Analytical closure & station Jacobians verified against central finite differences (`ping_test`-style checks).
+- **2D Thermal BL verification (`tests/airfoil-thermal.test.ts`)**: Verified against `thermal_validation_summary.json` from `Jpescudero/Xfoil_Matlab@83aad1c` — Blasius (`Pr = 0.1–10`) & Falkner–Skan (`β = −0.15–1.0`) errors `< 0.28%`, turbulent flat plate within `4.0%` (`const T_w`) / `1.2%` (`const q_w`) of Reynolds–Colburn, NACA 0012 symmetry `< 2.5×10⁻⁸`, and NACA 4412 / Clark Y `Q'`, `h_stag`, `T_w` within `< 0.03%` (discrete energy err `< 10⁻¹¹`).
 
 <FigureGallery
   items={[

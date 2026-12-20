@@ -4,12 +4,13 @@
  *
  * Layout mirrors `BoundaryLayerLab.astro`:
  *  - Two synchronized side-by-side viewports:
- *      01 // Airfoil & Boundary Layer (geometry, scaled delta* lam/turb, stag, x_tr, Cp/streamlines)
- *      02 // Tabbed Diagnostics (-Cp(x) inverted | Cf & deltaStar/H | On-demand Polar in Web Worker)
+ *      01 // Airfoil & Boundary Layer (geometry, scaled deltaStar lam/turb or 2D thermal field, stag, x_tr, Cp/streamlines)
+ *      02 // Tabbed Diagnostics (-Cp(x) inverted | Cf & deltaStar/H | Thermal BL | On-demand Polar in Web Worker)
  *  - Animated Dual-Card Parameter Deck (3D flip):
  *      Card 01 // Dimensionless & Geometry (NACA 4/5-digit, presets, .dat upload/paste, alpha, Re, M, N_crit, x_tr)
  *      Card 02 // Wind Tunnel / Real Aircraft ISA (reuses isaAtmosphere.ts for Re, M, L', D', alerts)
- *  - Persistent 6-cell telemetry strip + actionable aerodynamic alerts bar.
+ *  - Toggleable 2D Finite-Volume Thermal BL Strip (const T_w / const q_w, cached aero reuse in Worker)
+ *  - Persistent 6-cell telemetry strip + actionable aerodynamic & thermal alerts bar.
  */
 interface Props {
   notebookUrl?: string;
@@ -72,6 +73,9 @@ const { notebookUrl } = Astro.props;
             </span>
           </div>
           <div class="flex items-center gap-1.5">
+            <button type="button" id="af-btn-thermal-overlay" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--fg-muted)] transition cursor-pointer">
+              T(x,y)
+            </button>
             <button type="button" id="af-btn-cpvec" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--fg-muted)] transition cursor-pointer">
               C<sub>p</sub> Vec
             </button>
@@ -86,6 +90,16 @@ const { notebookUrl } = Astro.props;
               <option value="6">&delta;* &times;6</option>
               <option value="12" selected>&delta;* &times;12</option>
               <option value="20">&delta;* &times;20</option>
+            </select>
+            <select
+              id="af-select-thscale"
+              aria-label="Thermal boundary layer visual scale"
+              class="hidden border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 font-mono text-[9px] text-[var(--fg)] cursor-pointer"
+            >
+              <option value="2">T &times;2</option>
+              <option value="4" selected>T &times;4</option>
+              <option value="8">T &times;8</option>
+              <option value="12">T &times;12</option>
             </select>
           </div>
         </div>
@@ -109,6 +123,9 @@ const { notebookUrl } = Astro.props;
             <button type="button" role="tab" data-af-tab="bl" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
               BL Dist.
             </button>
+            <button type="button" role="tab" data-af-tab="thermal" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
+              Thermal
+            </button>
             <button type="button" role="tab" data-af-tab="polar" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.1em] transition cursor-pointer">
               Polar
             </button>
@@ -123,6 +140,12 @@ const { notebookUrl } = Astro.props;
             <span id="af-ctrl-bl-metric" class="hidden inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]">
               <button type="button" data-af-blm="delta_star" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">&delta;*/c</button>
               <button type="button" data-af-blm="H" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">H(x)</button>
+            </span>
+            <span id="af-ctrl-thermal-view" class="hidden inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]">
+              <button type="button" data-af-thv="h" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">h(x)</button>
+              <button type="button" data-af-thv="nu" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">Nu<sub>c</sub></button>
+              <button type="button" data-af-thv="thickness" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">&delta;<sub>T</sub></button>
+              <button type="button" data-af-thv="profiles" class="px-1.5 py-0.5 text-[9px] transition cursor-pointer">&theta;(n)</button>
             </span>
             <span id="af-probe-readout" class="hidden text-[9.5px] text-[var(--fg-muted)] sm:inline">
               x/c = 0.35
@@ -478,6 +501,114 @@ const { notebookUrl } = Astro.props;
       </div>
     </div>
 
+    <!-- 2D Thermal Boundary-Layer Controls & KPIs (Optional One-Way Coupled FV Solver) -->
+    <div class="border-b border-[var(--border)] bg-[var(--bg)]/55">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 sm:px-7">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            id="af-btn-thermal-toggle"
+            aria-pressed="false"
+            class="border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--fg)] transition cursor-pointer"
+          >
+            Thermal BL: OFF
+          </button>
+          <span class="font-mono text-[10px] text-[var(--fg-muted)]">
+            2D Parabolic FV Energy Solver (const T<sub>w</sub> / q<sub>w</sub>) &middot; Cached aero
+          </span>
+        </div>
+        <span id="af-thermal-src-tag" class="font-mono text-[9.5px] text-[var(--fg-muted)]">
+          c = 1.00 m &middot; T<sub>&infin;</sub> = 300.0 K &middot; P<sub>&infin;</sub> = 1013 hPa
+        </span>
+      </div>
+
+      <div id="af-thermal-controls" class="hidden border-t border-[var(--border)]/70 bg-[var(--bg)]/30 px-5 py-3.5 sm:px-7">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div>
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">Wall BC</span>
+            <div class="mt-2 grid grid-cols-2 gap-1.5">
+              <button type="button" data-af-thbc="const_temp" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">Const T<sub>w</sub></button>
+              <button type="button" data-af-thbc="const_flux" class="border px-2 py-1 font-mono text-[10px] transition cursor-pointer">Const q<sub>w</sub></button>
+            </div>
+          </div>
+
+          <div id="af-th-tw-wrap">
+            <div class="flex items-center justify-between gap-1 font-mono text-[10px]">
+              <label for="af-slider-tw" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">T<sub>wall</sub></label>
+              <div class="flex items-center gap-1">
+                <input id="af-input-tw" type="number" step="1" min="200" max="600" value="320" aria-label="Wall temperature in Kelvin" class="w-16 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-right font-mono text-[11px] font-semibold text-[#c85a2b] dark:text-[#e88d55]" />
+                <span class="text-[var(--fg-muted)]">K</span>
+              </div>
+            </div>
+            <input id="af-slider-tw" type="range" min="240" max="420" step="1" value="320" class="sim-slider mt-2 w-full" />
+            <div class="mt-0.5 flex justify-between font-mono text-[8.5px] text-[var(--fg-muted)]"><span>240 K</span><span>420 K</span></div>
+          </div>
+
+          <div id="af-th-qw-wrap" class="hidden">
+            <div class="flex items-center justify-between gap-1 font-mono text-[10px]">
+              <label for="af-slider-qw" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">q<sub>wall</sub></label>
+              <div class="flex items-center gap-1">
+                <input id="af-input-qw" type="number" step="25" min="-5000" max="15000" value="500" aria-label="Wall heat flux in watts per square meter" class="w-16 border border-[var(--border)] bg-[var(--bg)] px-1 py-0.5 text-right font-mono text-[11px] font-semibold text-[#c85a2b] dark:text-[#e88d55]" />
+                <span class="text-[var(--fg-muted)]">W/m&sup2;</span>
+              </div>
+            </div>
+            <input id="af-slider-qw" type="range" min="-2000" max="5000" step="25" value="500" class="sim-slider mt-2 w-full" />
+            <div class="mt-0.5 flex justify-between font-mono text-[8.5px] text-[var(--fg-muted)]"><span>&minus;2 k</span><span>+5 k</span></div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between font-mono text-[10px]">
+              <label for="af-input-pr" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Prandtl (<span class="normal-case">Pr</span>)</label>
+              <span class="text-[9px] text-[var(--fg-muted)]">Air 0.708</span>
+            </div>
+            <input id="af-input-pr" type="number" step="0.01" min="0.05" max="20" placeholder="0.708" aria-label="Optional Prandtl number override" class="mt-2 w-full border border-[var(--border)] bg-[var(--bg)] px-2 py-1 font-mono text-[11px] text-[var(--fg)]" />
+            <div class="mt-0.5 font-mono text-[8.5px] text-[var(--fg-muted)]">Blank = air (k = c<sub>p</sub>&mu;/Pr)</div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between font-mono text-[10px]">
+              <label for="af-slider-prt" class="font-display uppercase tracking-[0.1em] text-[var(--fg)]">Turb. Pr<sub>t</sub></label>
+              <span id="af-val-prt" class="font-semibold text-[var(--fg)]">0.85</span>
+            </div>
+            <input id="af-slider-prt" type="range" min="0.60" max="1.20" step="0.01" value="0.85" class="sim-slider mt-2 w-full" />
+            <div class="mt-0.5 flex justify-between font-mono text-[8.5px] text-[var(--fg-muted)]"><span>0.60</span><span>1.20</span></div>
+          </div>
+
+          <div class="flex flex-col justify-between">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--fg)]">Viscous Recovery</span>
+            <label class="mt-2 inline-flex items-center gap-2 font-mono text-[10px] text-[var(--fg)] cursor-pointer select-none">
+              <input id="af-chk-recovery" type="checkbox" class="h-3.5 w-3.5 accent-[#c85a2b] dark:accent-[#e88d55]" />
+              <span>Use T<sub>aw</sub>(s) recovery</span>
+            </label>
+            <span class="mt-0.5 font-mono text-[8.5px] text-[var(--fg-muted)]">r = &radic;Pr lam / Pr<sup>1/3</sup> turb</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="af-thermal-kpis" class="hidden grid grid-cols-2 gap-px border-t border-[var(--border)] bg-[var(--border)] sm:grid-cols-4">
+        <div class="bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div class="font-sans text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Heat Rate <span class="normal-case">Q&prime;</span></div>
+          <div id="af-th-out-q" class="mt-0.5 font-display text-sm font-medium text-[#c85a2b] dark:text-[#e88d55]">&mdash;</div>
+          <div id="af-th-out-q-split" class="font-mono text-[9px] text-[var(--fg-muted)]">U: &mdash; &middot; L: &mdash;</div>
+        </div>
+        <div class="bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div class="font-sans text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Mean <span class="normal-case">h<sub>mean</sub></span></div>
+          <div id="af-th-out-hmean" class="mt-0.5 font-mono text-sm font-semibold text-[var(--fg)]">&mdash;</div>
+          <div id="af-th-out-nucmean" class="font-mono text-[9px] text-[var(--fg-muted)]">Nu<sub>c</sub> = &mdash;</div>
+        </div>
+        <div class="bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div class="font-sans text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Stagnation <span class="normal-case">h<sub>stag</sub></span></div>
+          <div id="af-th-out-hstag" class="mt-0.5 font-mono text-sm font-semibold text-[var(--fg)]">&mdash;</div>
+          <div id="af-th-out-nucstag" class="font-mono text-[9px] text-[var(--fg-muted)]">Nu<sub>c,0</sub> = &mdash;</div>
+        </div>
+        <div class="bg-[var(--bg-elevated)] px-4 py-2.5">
+          <div class="font-sans text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Wall Temp <span class="normal-case">T<sub>w</sub> min/max</span></div>
+          <div id="af-th-out-twrange" class="mt-0.5 font-mono text-sm font-semibold text-[var(--fg)]">&mdash;</div>
+          <div id="af-th-out-ebal" class="font-mono text-[9px] text-[var(--fg-muted)]">E<sub>bal</sub> = &mdash;</div>
+        </div>
+      </div>
+    </div>
+
     <!-- Actionable 6-Cell Engineering Telemetry Strip -->
     <div class="grid grid-cols-2 gap-px border-b border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6">
       <div class="bg-[var(--bg-elevated)] px-4 py-3">
@@ -532,8 +663,8 @@ const { notebookUrl } = Astro.props;
           <p class="mt-1">Free transition uses 2D e<sup>N</sup> Tollmien&ndash;Schlichting amplification (N<sub>crit</sub>); optional forced trips pin x<sub>tr</sub> directly. 3D crossflow and surface roughness are omitted.</p>
         </div>
         <div>
-          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">4. Phase 1 Scope</div>
-          <p class="mt-1">Pure 2D aerodynamics and boundary-layer sizing for pre-wind-tunnel estimates. Icing accretion and IPS thermal modeling will be shipped as a separate lab.</p>
+          <div class="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--fg)]">4. Thermal BL &amp; Scope</div>
+          <p class="mt-1">Optional one-way coupled 2D FV energy solver handles const T<sub>w</sub> and const q<sub>w</sub> with Hiemenz stagnation and Cebeci&ndash;Smith turbulence. Ice accretion and IPS conduction remain a separate future lab.</p>
         </div>
       </div>
     </details>
