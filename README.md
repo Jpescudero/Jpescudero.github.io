@@ -35,7 +35,6 @@ npm run preview
 .
 ├── .github/workflows/deploy.yml   # Official Astro GitHub Pages deployment workflow
 ├── public/
-│   ├── cv/                        # Drop Jorge_Perez_Escudero_CV.pdf here
 │   ├── images/projects/           # Local scientific figures & schematics
 │   └── favicon.svg
 ├── src/
@@ -53,7 +52,7 @@ npm run preview
 │   ├── lib/simulations/types.ts   # Shared schema for Phase 2 precomputed Python JSON datasets
 │   ├── pages/
 │   │   ├── index.astro            # Home
-│   │   ├── about.astro            # About & CV
+│   │   ├── about.astro            # About & contact
 │   │   └── projects/
 │   │       ├── index.astro        # Projects archive with tag filtering
 │   │       └── [slug].astro       # Case study template with TOC, KaTeX & Lab slot
@@ -68,10 +67,6 @@ npm run preview
 2. Create `src/content/projects/<project-slug>.mdx` following the schema in `src/content.config.ts`.
 3. Use standard LaTeX math (`$...$` inline and `$$...$$` display blocks) and `<FigureGallery />` directly inside MDX.
 4. Optionally define `interactiveLab` in frontmatter to expose a Phase 2 browser-simulator mount point.
-
-## Updating Your CV PDF
-
-Place your PDF at `public/cv/Jorge_Perez_Escudero_CV.pdf`. All CV download buttons across the site already point to `/cv/Jorge_Perez_Escudero_CV.pdf`.
 
 ## GitHub Pages Setup
 
