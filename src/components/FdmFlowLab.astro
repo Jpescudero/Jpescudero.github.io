@@ -1,0 +1,392 @@
+---
+/**
+ * Live Interactive 2D Internal & Separated Flows Simulator
+ * (Lid-Driven Cavity · Backward-Facing Step · Forward-Facing Step).
+ *
+ * Faithful TypeScript + Web Worker port of `Jpescudero/Lid-Driven-Cavity`:
+ *  - Viewport 01: 2D scalar field (`|V|`, `p`, `ω`, `ν_eff/ν`) + Marching-Squares
+ *                 streamlines `ψ` + 60 FPS live-advected fluid particles + solid blocks
+ *                 and vortex/reattachment callouts.
+ *  - Viewport 02: Synchronized diagnostic & benchmark tabs:
+ *                 1) Cf(x) Skin Friction & Separation Bubbles
+ *                 2) Benchmark Validation (Ghia 1982 / Erturk 2008 & Gartling 1990 / Poiseuille)
+ *                 3) Profile u(y) at interactive probe x-station
+ *                 4) Pressure Cp(x) recovery / contraction drop
+ *  - 6-cell Dynamic Telemetry KPI Strip + Honest Domain-of-Validity Notice Bar
+ *  - Two Side-by-Side Control Cards (Geometry, Regime & Reynolds | Benchmarks, Probe & Solver)
+ */
+interface Props {
+  notebookUrl?: string;
+}
+
+const { notebookUrl } = Astro.props;
+---
+
+<section id="interactive-lab" class="not-prose editorial-card my-8 overflow-hidden">
+  <div id="fdm-sim-root" class="relative z-10">
+    <!-- Top Simulator Header -->
+    <div class="orano-hatch border-b border-[var(--border)] px-5 py-4 sm:px-7">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="h-2.5 w-2.5 bg-[#e88d55]" aria-hidden="true"></span>
+          <div>
+            <h2 class="font-display text-sm font-medium uppercase tracking-[0.18em] text-[var(--fg)] sm:text-base">
+              Live 2D Navier&ndash;Stokes Cavity &amp; Step Flow Simulator
+            </h2>
+            <p class="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
+              Staggered MAC Finite-Difference Projection (ADI + Banded LDL<sup>T</sup>) &middot; Prandtl&ndash;Van Driest &nu;<sub>t</sub> &middot; Streaming Web Worker
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            id="fdm-status-badge"
+            class="border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--fg)]"
+          >
+            INIT&hellip;
+          </span>
+          <span
+            id="fdm-regime-badge"
+            class="border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#3e5c76] dark:text-[#748cab]"
+          >
+            LAMINAR 2D
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dual Side-by-Side Synchronized Viewports -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-2">
+      <!-- VIEWPORT 01: 2D Flow Field, Streamlines & Particles -->
+      <div class="flex flex-col border-b border-[var(--border)] lg:border-r lg:border-b-0">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="flex items-center gap-2">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)]">
+              01 // Flow &amp; &psi;
+            </span>
+            <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="group" aria-label="Scalar color field">
+              <button type="button" data-fdm-field="speed" class="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.06em] transition cursor-pointer">|V|</button>
+              <button type="button" data-fdm-field="pressure" class="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.06em] transition cursor-pointer">p</button>
+              <button type="button" data-fdm-field="vorticity" class="px-1.5 py-0.5 text-[9px] uppercase tracking-[0.06em] transition cursor-pointer">&omega;</button>
+              <button type="button" data-fdm-field="nu_ratio" class="px-1.5 py-0.5 text-[9px] tracking-[0.04em] transition cursor-pointer">&nu;<sub>eff</sub>/&nu;</button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="fdm-btn-zoom" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Full 30H
+            </button>
+            <button type="button" id="fdm-btn-stream" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Stream
+            </button>
+            <button type="button" id="fdm-btn-particles" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Particles
+            </button>
+          </div>
+        </div>
+
+        <div class="relative h-[295px] w-full sm:h-[335px]">
+          <canvas
+            id="fdm-viewport-canvas"
+            data-cursor="card"
+            data-cursor-label="PROBE"
+            class="block h-full w-full touch-none"
+          ></canvas>
+        </div>
+      </div>
+
+      <!-- VIEWPORT 02: Synchronized Tabbed Engineering & Validation Charts -->
+      <div class="flex flex-col">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="tablist" aria-label="Flow diagnostic charts">
+            <button type="button" role="tab" data-fdm-tab="cf" aria-selected="true" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.09em] transition cursor-pointer">
+              C<sub>f</sub>(x)
+            </button>
+            <button type="button" role="tab" data-fdm-tab="validation" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.09em] transition cursor-pointer">
+              Validation
+            </button>
+            <button type="button" role="tab" data-fdm-tab="profile" aria-selected="false" class="px-2 py-0.5 text-[9px] tracking-[0.06em] transition cursor-pointer">
+              u(y) Probe
+            </button>
+            <button type="button" role="tab" data-fdm-tab="cp" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.09em] transition cursor-pointer">
+              C<sub>p</sub>(x)
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="fdm-btn-upper" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Upper Wall
+            </button>
+            <button type="button" id="fdm-btn-cav-axis" class="hidden border border-[var(--border)] px-1.5 py-0.5 text-[9px] tracking-[0.06em] transition cursor-pointer">
+              Show v(x)
+            </button>
+            <button type="button" id="fdm-btn-compare" class="hidden border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Lam Overlay
+            </button>
+            <span id="fdm-probe-readout" class="hidden text-[9.5px] text-[var(--fg-muted)] sm:inline">
+              x/H = 2.50
+            </span>
+          </div>
+        </div>
+
+        <div class="relative h-[295px] w-full sm:h-[335px]">
+          <canvas
+            id="fdm-chart-canvas"
+            data-cursor="card"
+            data-cursor-label="INSPECT"
+            class="block h-full w-full touch-none"
+          ></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dynamic 6-Cell Summary Telemetry Strip -->
+    <div class="grid grid-cols-2 border-b border-[var(--border)] bg-[var(--bg)]/55 font-mono sm:grid-cols-3 lg:grid-cols-6">
+      <div class="border-r border-b border-[var(--border)] px-3.5 py-2.5 lg:border-b-0">
+        <p id="fdm-kpi-label-1" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Primary Bubble x₁ / h</p>
+        <p id="fdm-kpi-val-1" class="mt-0.5 text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">&mdash;</p>
+      </div>
+      <div class="border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r lg:border-b-0">
+        <p id="fdm-kpi-label-2" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Erturk (2008) Ref</p>
+        <p id="fdm-kpi-val-2" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="border-r border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r-0 lg:border-r lg:border-b-0">
+        <p id="fdm-kpi-label-3" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Upper Bubble [x₂, x₃]/H</p>
+        <p id="fdm-kpi-val-3" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r lg:border-b-0">
+        <p id="fdm-kpi-label-4" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Mass Conservation Err</p>
+        <p id="fdm-kpi-val-4" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="border-r border-[var(--border)] px-3.5 py-2.5">
+        <p id="fdm-kpi-label-5" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Outlet Poiseuille RMSE</p>
+        <p id="fdm-kpi-val-5" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="px-3.5 py-2.5">
+        <p id="fdm-kpi-label-6" class="text-[9px] uppercase tracking-[0.14em] text-[var(--fg-muted)]">Viscosity max(&nu;<sub>eff</sub>/&nu;)</p>
+        <p id="fdm-kpi-val-6" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+    </div>
+
+    <!-- Honest Domain-of-Validity Notice Bar -->
+    <div
+      id="fdm-validity-bar"
+      class="flex flex-wrap items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)]/80 px-5 py-2 font-mono text-[10.5px] text-[var(--fg-secondary)] sm:px-7"
+    >
+      <span id="fdm-validity-dot" class="h-2 w-2 shrink-0 bg-[#65c18c]" aria-hidden="true"></span>
+      <span id="fdm-validity-text">Validated 2D laminar domain: matches published MAC / multigrid benchmarks.</span>
+    </div>
+
+    <!-- Two Control Cards Side by Side -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-2">
+      <!-- CARD 01: Geometry, Regime & Reynolds -->
+      <div class="border-b border-[var(--border)] p-5 sm:p-6 lg:border-r lg:border-b-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h3 class="font-display text-xs font-medium uppercase tracking-[0.18em] text-[var(--fg)]">
+            Card 01 // Geometry, Regime &amp; Reynolds
+          </h3>
+          <span id="fdm-geom-note" class="font-mono text-[10px] text-[var(--fg-muted)]">
+            H = 1.0, step h = 0.5 (ER = 2.0)
+          </span>
+        </div>
+
+        <!-- 3-Way Geometry Selector -->
+        <div class="mt-4">
+          <span class="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+            Canonical Geometry
+          </span>
+          <div class="mt-1.5 grid grid-cols-3 gap-1.5" role="group" aria-label="Canonical flow geometry">
+            <button
+              type="button"
+              data-fdm-case="cavity"
+              class="border border-[var(--border)] px-2.5 py-2 font-display text-[10.5px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Cavity
+            </button>
+            <button
+              type="button"
+              data-fdm-case="bfs"
+              class="border border-[var(--border)] px-2.5 py-2 font-display text-[10.5px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Back Step
+            </button>
+            <button
+              type="button"
+              data-fdm-case="ffs"
+              class="border border-[var(--border)] px-2.5 py-2 font-display text-[10.5px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Forward Step
+            </button>
+          </div>
+        </div>
+
+        <!-- 2-Way Regime Selector (Laminar vs Turbulent) -->
+        <div class="mt-4">
+          <div class="flex items-center justify-between font-mono text-[10px]">
+            <span class="uppercase tracking-[0.12em] text-[var(--fg-muted)]">Flow Regime</span>
+            <span class="text-[9.5px] text-[var(--fg-muted)]">Prandtl &kappa;=0.41 + Van Driest A<sup>+</sup>=26</span>
+          </div>
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="Flow viscosity regime">
+            <button
+              type="button"
+              data-fdm-regime="laminar"
+              class="border border-[var(--border)] px-3 py-1.5 font-display text-[10.5px] uppercase tracking-[0.14em] transition cursor-pointer"
+            >
+              Laminar
+            </button>
+            <button
+              type="button"
+              data-fdm-regime="turbulent"
+              class="border border-[var(--border)] px-3 py-1.5 font-display text-[10.5px] uppercase tracking-[0.14em] transition cursor-pointer"
+            >
+              Turbulent (&nu;<sub>t</sub>)
+            </button>
+          </div>
+        </div>
+
+        <!-- Reynolds Number Slider + Numeric Box + Benchmark Marks -->
+        <div class="mt-5">
+          <div class="flex items-center justify-between gap-2 font-mono text-[10.5px]">
+            <label for="fdm-re-slider" class="uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              Reynolds Number (<span class="text-[var(--fg)]">Re</span>)
+            </label>
+            <div class="flex items-center gap-1.5">
+              <input
+                id="fdm-re-input"
+                type="number"
+                min="50"
+                max="1000"
+                step="10"
+                value="400"
+                aria-label="Reynolds number numeric input"
+                class="w-20 border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-0.5 text-right font-mono text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]"
+              />
+            </div>
+          </div>
+
+          <input
+            id="fdm-re-slider"
+            type="range"
+            min="50"
+            max="1000"
+            step="10"
+            value="400"
+            class="mt-2 w-full accent-[#c85a2b] dark:accent-[#e88d55]"
+          />
+
+          <div class="mt-1 flex items-center justify-between font-mono text-[9.5px] text-[var(--fg-muted)]">
+            <span id="fdm-re-min">Re 50</span>
+            <span id="fdm-re-max">Re 1,000</span>
+          </div>
+
+          <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span class="mr-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              Validated Re:
+            </span>
+            <div id="fdm-re-marks" class="flex flex-wrap items-center gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 02: Classic Benchmarks, Probe Station & Live Solver Telemetry -->
+      <div class="p-5 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h3 class="font-display text-xs font-medium uppercase tracking-[0.18em] text-[var(--fg)]">
+            Card 02 // Benchmarks, Probe &amp; Live Solver
+          </h3>
+          <span id="fdm-timing-readout" class="font-mono text-[10px] text-[var(--fg-muted)]">&mdash; ms</span>
+        </div>
+
+        <!-- Classic Validated Presets -->
+        <div class="mt-4">
+          <span class="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+            One-Click Validation Cases
+          </span>
+          <div class="mt-1.5 flex flex-wrap gap-1.5">
+            <button type="button" data-fdm-preset="cav_ghia_100" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              Cav Re 100 (Ghia)
+            </button>
+            <button type="button" data-fdm-preset="cav_ghia_400" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              Cav Re 400 (Ghia)
+            </button>
+            <button type="button" data-fdm-preset="cav_ghia_1000" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              Cav Re 1000 (Ghia)
+            </button>
+            <button type="button" data-fdm-preset="bfs_erturk_400" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              BFS Re 400 (Erturk)
+            </button>
+            <button type="button" data-fdm-preset="bfs_gartling_800" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              BFS Re 800 (Gartling)
+            </button>
+            <button type="button" data-fdm-preset="bfs_turb_5000" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              BFS Turb Re 5000
+            </button>
+            <button type="button" data-fdm-preset="ffs_lam_400" class="border border-[var(--border)] px-2 py-1 font-mono text-[10px] transition cursor-pointer">
+              FFS Re 400 (Dual)
+            </button>
+          </div>
+        </div>
+
+        <!-- Synchronized Spatial Probe Slider (also controllable by hovering/dragging canvases) -->
+        <div class="mt-5">
+          <div class="flex justify-between font-mono text-[10px]">
+            <label for="fdm-probe-slider" class="uppercase tracking-[0.1em] text-[var(--fg-muted)]">
+              Cross-Section Probe Station (u(y) &amp; Cursor)
+            </label>
+            <span id="fdm-val-probe" class="font-semibold text-[var(--fg)]">x/H = 2.50</span>
+          </div>
+          <input
+            id="fdm-probe-slider"
+            type="range"
+            min="0"
+            max="30"
+            step="0.1"
+            value="2.5"
+            class="mt-1.5 w-full accent-[#3e5c76] dark:accent-[#748cab]"
+          />
+        </div>
+
+        <!-- Live Numerical Convergence Readout -->
+        <div class="mt-5 grid grid-cols-2 gap-2.5 border border-[var(--border)] bg-[var(--bg)]/55 p-3 font-mono text-[10px] sm:grid-cols-4">
+          <div>
+            <span class="block text-[9px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">MAC Mesh</span>
+            <span id="fdm-diag-mesh" class="mt-0.5 block font-semibold text-[var(--fg)]">&mdash;</span>
+          </div>
+          <div>
+            <span class="block text-[9px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Steps</span>
+            <span id="fdm-diag-steps" class="mt-0.5 block font-semibold text-[var(--fg)]">&mdash;</span>
+          </div>
+          <div>
+            <span class="block text-[9px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">Res L<sub>&infin;</sub></span>
+            <span id="fdm-diag-res" class="mt-0.5 block font-semibold text-[var(--fg)]">&mdash;</span>
+          </div>
+          <div>
+            <span class="block text-[9px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">max |&nabla;&middot;u|</span>
+            <span id="fdm-diag-div" class="mt-0.5 block font-semibold text-[#1f7a4d] dark:text-[#65c18c]">&mdash;</span>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-[var(--fg-muted)]">
+          <span>Tip: Drag or hover over Viewport 01 to inspect local velocity profiles u(y).</span>
+          {
+            notebookUrl && (
+              <a
+                href={notebookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-[var(--fg)] underline-offset-4 hover:underline"
+              >
+                Jupyter Walkthrough &nearr;
+              </a>
+            )
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import '@/scripts/fdm-lab';
+</script>

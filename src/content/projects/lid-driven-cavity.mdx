@@ -1,0 +1,76 @@
+---
+title: "2D Navier–Stokes Cavity & Step Flow Lab (MAC FDM)"
+subtitle: "Lid-Driven Cavity · Backward & Forward Steps · Banded LDLᵀ Projection · Prandtl–Van Driest νₜ"
+summary: "Live in-browser 2D incompressible Navier–Stokes finite-difference simulator over a staggered MAC grid. Explores the Lid-Driven Cavity, Backward-Facing Step (ER = 2.0), and Forward-Facing Step (CR = 2.0) across Laminar and Algebraic Turbulent (νₜ) regimes with real-time streamlines, skin friction Cf(x), pressure recovery Cp(x), and literature validation."
+date: 2026-12-22
+featured: true
+status: "finished"
+domain: "Computational Fluid Dynamics"
+tags:
+  - "Incompressible"
+  - "CFD"
+  - "Navier-Stokes"
+  - "Boundary Layer"
+  - "Python"
+  - "Live Simulator"
+coverImage: "/images/projects/lid-driven-cavity/cover.svg"
+coverAlt: "2D staggered MAC Navier-Stokes streamlines and recirculation bubbles in a lid-driven cavity and backward-facing step"
+repoUrl: "https://github.com/Jpescudero/Lid-Driven-Cavity"
+notebookUrl: "https://github.com/Jpescudero/Lid-Driven-Cavity/blob/master/notebooks/01_fdm_flow_walkthrough.ipynb"
+metrics:
+  - label: "Continuity |∇·u|"
+    value: "< 10⁻¹⁴"
+  - label: "Ghia & Erturk"
+    value: "< 1% Error"
+  - label: "Linear Projection"
+    value: "Banded LDLᵀ"
+  - label: "Closures"
+    value: "Laminar + Prandtl νₜ"
+interactiveLab:
+  id: "lid-driven-cavity-steps"
+  title: "Live 2D Navier–Stokes Cavity & Step Flow Simulator"
+  description: "Switch live between the Lid-Driven Cavity, Backward-Facing Step (ER = 2.0), and Forward-Facing Step (CR = 2.0), sweep Reynolds numbers across Laminar and Algebraic Turbulent (νₜ) regimes, and inspect animated streamlines ψ, skin friction Cf(x), local velocity profiles u(y), wall pressure Cp(x), and published benchmark overlays."
+  phase: "live"
+  engine: "ts-solver"
+  parameters:
+    - symbol: "Case"
+      name: "Canonical Geometry"
+      range: "Cavity | Back Step | Forward Step"
+    - symbol: "Re"
+      name: "Reynolds Number"
+      range: "50 to 10,000"
+      unit: "dimensionless"
+    - symbol: "ν_eff"
+      name: "Viscosity Regime"
+      range: "Laminar | Turbulent (Prandtl νₜ)"
+---
+
+## Origin & Canonical Separated-Flow Benchmarks
+
+This project originates from a university CFD simulation written by hand in MATLAB in **2014** (`PROBLEMA_DE_LA_CAVIDAD.m`, formulated in vorticity–streamfunction variables $\omega\text{–}\psi$). In **2026**, the solver was completely audited, rewritten in primitive variables $(u, v, p)$ on a **staggered Marker-and-Cell (MAC) mesh** in [`Jpescudero/Lid-Driven-Cavity`](https://github.com/Jpescudero/Lid-Driven-Cavity), and ported line-by-line into a live **TypeScript + Web Worker** engine (`src/lib/fdm/`) so all three classic internal/separated flow benchmarks run directly in your browser without precomputed tables:
+
+1. **Lid-Driven Cavity ($[0, 1]^2$):** Shear-driven primary clockwise vortex and counter-rotating bottom-corner Moffatt eddies benchmarked directly against **Ghia, Ghia & Shin (1982)** ($Re = 100, 400, 1000, 3200$).
+2. **Backward-Facing Step ($\text{ER} = H / (H - h) = 2.0$):** Sudden expansion of a fully developed parabolic Poiseuille channel flow, capturing primary lower-wall reattachment ($x_1 / h$), secondary upper-wall separation ($[x_2, x_3] / H$ for $Re \ge 400$), diffuser pressure recovery $C_p(x)$, and downstream Poiseuille recovery ($C_f \to 6 / Re$) against **Erturk (2008)** and **Gartling (1990)**.
+3. **Forward-Facing Step ($\text{CR} = H / (H - h) = 2.0$):** Sudden $2\times$ contraction resolving both the **upstream corner recirculation vortex** ahead of the vertical step face and the **leading-edge separation bubble** atop the step ($y = h$), alongside global mass conservation and contracted Poiseuille recovery ($C_f \to 48 / Re$).
+
+> **Step-by-step equations, MAC discretization diagrams, grid-convergence studies, and the historical audit of the 2014 MATLAB script** are presented in [`01_fdm_flow_walkthrough.ipynb`](https://github.com/Jpescudero/Lid-Driven-Cavity/blob/master/notebooks/01_fdm_flow_walkthrough.ipynb).
+
+---
+
+## Numerical Engine & Real-Time Browser Speed
+
+Running thousands of fractional-step Navier–Stokes iterations live on every slider interaction requires eliminating sparse-matrix overhead while keeping discrete continuity exact:
+
+- **Incremental Van Kan MAC Projection:** Convection uses conservative 2nd-order Adams–Bashforth with **QUICK** (3rd-order upwind-biased) or centered fluxes on staggered faces (`u` on vertical faces, `v` on horizontal faces, `p` and `solidMask` at cell centers).
+- **Delta-Form ADI Tridiagonal Predictor:** Rather than factorizing two 2D Helmholtz matrices whenever $Re$ or $\Delta t$ changes, viscous diffusion ($\nu_{\text{eff}} = \nu + \nu_t$) is integrated implicitly via approximate-factorization **Thomas tridiagonal sweeps** $(I - \alpha L_x)(I - \alpha L_y)\,\delta\mathbf{u}^* = \Delta t\,\mathbf{R}^n$ in $O(N)$ operations—unconditionally stable and introducing **zero steady-state splitting error** ($\delta\mathbf{u}^* \to 0$).
+- **Division-Free Banded $L D L^T$ Poisson Solver:** Numbering active fluid cells along the shorter mesh axis bounds the 5-point pressure-Laplacian half-bandwidth to $b \le n_y$ ($b = 40$ on a $240 \times 40$ step mesh). Pre-transposed, 4-way unrolled dot-product forward/back substitution projects velocity fields to machine-precision incompressibility ($\max |\nabla \cdot \mathbf{u}| < 10^{-14}$), while caching $L D L^T$ across Reynolds and regime sweeps.
+- **Multi-Grid Coarse Pyramid & Warm-Start Streaming:** Cold solves initialize recursively on $n_x/2 \times n_y/2$ coarse grids (delivering a physical preview frame in ~25–40 ms), while slider drags warm-start directly from the previous converged field and stream intermediate frames live from the Web Worker.
+
+---
+
+## Laminar vs. Algebraic Turbulent Closure ($\nu_t$) & Validity Limits
+
+Toggling **Turbulent ($\nu_t$)** activates a zero-equation **Prandtl mixing-length closure** ($\nu_t = l_m^2 |S|$, $\kappa = 0.41$) with **Van Driest near-wall damping** ($f_d = 1 - e^{-d^+ / A^+}$, $A^+ = 26$), exact 2D Euclidean wall distance to solid step blocks, and a separated shear-layer outer scale:
+
+- **What improves physically:** In wall-bounded channel flow ($Re_m = 5600$), $\nu_t$ flattens the parabolic laminar profile ($U_{\max}/U_m = 1.50 \to 1.26$) and raises wall skin friction $C_f$ to match **Dean's (1978)** turbulent correlation ($C_f = 0.073\,Re_m^{-0.25}$). In high-$Re$ Backward-Facing Step flows ($Re = 5000$), enhanced shear-layer mixing shortens primary reattachment to $x_1 / h \approx 7.5$, consistent with experimental turbulent plateaus (**Driver & Seegmiller, 1985**; **Eaton & Johnston, 1981**), whereas pure 2D laminar bubbles grow unrealistically past $12 h$.
+- **Explicit physical boundaries:** Real transitional and turbulent flows in cavities ($Re \gtrsim 3200$) and steps ($Re \gtrsim 400$, **Armaly et al., 1983**) are inherently three-dimensional and unsteady. This 2D algebraic eddy-viscosity solver is designed for fast, transparent physical comparison of mean shear, profile flattening, and separation shortening—not compressible high-$Re$ external aerodynamics (which belong to RANS/LES suites such as OpenFOAM or SU2).

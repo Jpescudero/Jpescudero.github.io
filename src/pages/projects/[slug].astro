@@ -4,6 +4,7 @@ import BaseLayout from '@/layouts/BaseLayout.astro';
 import BoundaryLayerLab from '@/components/BoundaryLayerLab.astro';
 import AirfoilLab from '@/components/AirfoilLab.astro';
 import IcingLab from '@/components/IcingLab.astro';
+import FdmFlowLab from '@/components/FdmFlowLab.astro';
 import InteractiveLabSlot from '@/components/InteractiveLabSlot.astro';
 import StatusBadge from '@/components/StatusBadge.astro';
 import { SITE } from '@/config/site';
@@ -27,7 +28,10 @@ const isLiveAirfoilLab =
   data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'airfoil-boundary-layer';
 const isLiveIcingLab =
   data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'airfoil-icing';
-const hasCustomLiveLab = isLiveFlatPlateLab || isLiveAirfoilLab || isLiveIcingLab;
+const isLiveFdmFlowLab =
+  data.interactiveLab?.phase === 'live' && data.interactiveLab.id === 'lid-driven-cavity-steps';
+const hasCustomLiveLab =
+  isLiveFlatPlateLab || isLiveAirfoilLab || isLiveIcingLab || isLiveFdmFlowLab;
 
 const formattedDate = data.date.toLocaleDateString('en-US', {
   year: 'numeric',
@@ -117,6 +121,8 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
         <AirfoilLab notebookUrl={data.notebookUrl} />
       ) : isLiveIcingLab ? (
         <IcingLab notebookUrl={data.notebookUrl} />
+      ) : isLiveFdmFlowLab ? (
+        <FdmFlowLab notebookUrl={data.notebookUrl} />
       ) : (
         <figure class="figure-frame my-10" data-reveal>
           <img

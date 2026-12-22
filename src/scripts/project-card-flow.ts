@@ -763,6 +763,238 @@ function mountIcingCardPreview(canvas: HTMLCanvasElement) {
   });
 }
 
+function mountFdmCardPreview(canvas: HTMLCanvasElement) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let w = 0;
+  let h = 0;
+  let isVisible = true;
+  let hovered = false;
+  let rafId: number | null = null;
+  let phase = 0;
+
+  const jetParticles = Array.from({ length: 34 }, (_, i) => ({
+    s: (i * 0.6180339) % 1,
+    lane: i % 7,
+  }));
+  const eddyParticles = Array.from({ length: 18 }, (_, i) => ({
+    angle: (i / 18) * Math.PI * 2,
+    ring: 0.35 + (i % 3) * 0.25,
+  }));
+
+  const resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    w = rect.width;
+    h = rect.height;
+    canvas.width = Math.max(1, Math.floor(w * dpr));
+    canvas.height = Math.max(1, Math.floor(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+  resize();
+
+  const onEnter = () => { hovered = true; };
+  const onLeave = () => { hovered = false; };
+  const parentCard = canvas.closest('[data-project-card]') || canvas;
+  parentCard.addEventListener('pointerenter', onEnter);
+  parentCard.addEventListener('pointerleave', onLeave);
+  window.addEventListener('resize', resize, { passive: true });
+
+  const visObserver = new IntersectionObserver(
+    (entries) => { isVisible = entries[0]?.isIntersecting ?? true; },
+    { threshold: 0.05 }
+  );
+  visObserver.observe(canvas);
+
+  const draw = (dt: number) => {
+    if (w === 0 || h === 0) return;
+    const pal = getCardPalette();
+    if (!reducedMotion) phase += dt * (hovered ? 1.0 : 0.5);
+
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle background grid
+    ctx.strokeStyle = pal.grid;
+    ctx.lineWidth = 1;
+    for (let i = 1; i <= 3; i++) {
+      const gy = (i / 4) * h;
+      ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+    }
+    for (let i = 1; i <= 5; i++) {
+      const gx = (i / 6) * w;
+      ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+    }
+
+    const padL = 18;
+    const padR = 18;
+    const padT = 48;
+    const padB = 38;
+    const chW = Math.max(80, w - padL - padR);
+    const chH = Math.max(70, h - padT - padB);
+    const topY = padT;
+    const botY = padT + chH;
+    const stepX = padL + chW * 0.23;
+    const stepY = padT + chH * 0.5;
+
+    // Breathing Reynolds sweep: bubble stretches and shrinks smoothly (Re ~ 180..720)
+    const reSweep = 0.5 + 0.5 * Math.sin(phase * 0.55);
+    const reVal = Math.round(180 + reSweep * 540);
+    const reattX = stepX + chW * (0.34 + 0.24 * reSweep);
+
+    // Separated recirculation bubble shading
+    const bubGrad = ctx.createLinearGradient(stepX, stepY, reattX, botY);
+    bubGrad.addColorStop(0, pal.thermalFillBot);
+    bubGrad.addColorStop(1, pal.thermalFillTop);
+    ctx.fillStyle = bubGrad;
+    ctx.beginPath();
+    ctx.moveTo(stepX, stepY);
+    ctx.bezierCurveTo(stepX + (reattX - stepX) * 0.45, stepY + 4, stepX + (reattX - stepX) * 0.78, botY - 18, reattX, botY);
+    ctx.lineTo(stepX, botY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main streamlines expanding smoothly over the backward step
+    const nLanes = 7;
+    const lanePt = (lane: number, s: number): [number, number] => {
+      const x = padL + s * chW;
+      const f = (lane + 0.6) / (nLanes + 0.2);
+      const yIn = topY + f * (stepY - topY);
+      const yOut = topY + f * chH;
+      if (x <= stepX) return [x, yIn];
+      const norm = Math.min(1, (x - stepX) / Math.max(reattX - stepX + chW * 0.16, 1));
+      const ease = norm * norm * (3 - 2 * norm);
+      return [x, yIn + (yOut - yIn) * ease];
+    };
+
+    ctx.strokeStyle = pal.hydroStroke;
+    ctx.globalAlpha = 0.34;
+    ctx.lineWidth = 1.1;
+    for (let l = 0; l < nLanes; l++) {
+      ctx.beginPath();
+      for (let k = 0; k <= 34; k++) {
+        const [px, py] = lanePt(l, k / 34);
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Dividing streamline & closed vortex loops inside the separation bubble
+    ctx.save();
+    ctx.strokeStyle = pal.thermalStroke;
+    ctx.lineWidth = 1.7;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(stepX, stepY);
+    ctx.bezierCurveTo(stepX + (reattX - stepX) * 0.45, stepY + 4, stepX + (reattX - stepX) * 0.78, botY - 18, reattX, botY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const cx = stepX + (reattX - stepX) * 0.44;
+    const cy = stepY + (botY - stepY) * 0.56;
+    const rx = (reattX - stepX) * 0.34;
+    const ry = (botY - stepY) * 0.30;
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1.15;
+    for (const rFrac of [0.48, 0.82]) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * rFrac, ry * rFrac, 0.08, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Moving core flow streaks
+    const speed = hovered ? 0.38 : 0.25;
+    ctx.strokeStyle = pal.particle;
+    ctx.lineWidth = 1.25;
+    for (const p of jetParticles) {
+      const f = (p.lane + 0.6) / (nLanes + 0.2);
+      const poiss = 0.38 + 0.85 * (4 * f * (1 - f));
+      if (dt > 0 && !reducedMotion) {
+        p.s = (p.s + dt * speed * poiss) % 1;
+      }
+      const [x0, y0] = lanePt(p.lane, Math.max(0, p.s - 0.035));
+      const [x1, y1] = lanePt(p.lane, p.s);
+      ctx.globalAlpha = 0.78;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+
+    // Recirculating vortex particles inside bubble
+    ctx.strokeStyle = pal.thermalStroke;
+    ctx.lineWidth = 1.4;
+    for (const ep of eddyParticles) {
+      if (dt > 0 && !reducedMotion) {
+        ep.angle += dt * (hovered ? 2.2 : 1.45) * (1.25 - 0.4 * ep.ring);
+      }
+      const a0 = ep.angle - 0.22;
+      const a1 = ep.angle;
+      const x0 = cx + Math.cos(a0) * rx * ep.ring;
+      const y0 = cy + Math.sin(a0) * ry * ep.ring;
+      const x1 = cx + Math.cos(a1) * rx * ep.ring;
+      const y1 = cy + Math.sin(a1) * ry * ep.ring;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // Solid step block + top/bottom channel walls
+    ctx.fillStyle = pal.plateFill;
+    ctx.fillRect(padL, stepY, stepX - padL, botY - stepY);
+    ctx.strokeStyle = pal.plateStroke;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(padL, stepY, stepX - padL, botY - stepY);
+
+    ctx.beginPath();
+    ctx.moveTo(padL, topY);
+    ctx.lineTo(padL + chW, topY);
+    ctx.moveTo(stepX, botY);
+    ctx.lineTo(padL + chW, botY);
+    ctx.stroke();
+
+    // Reattachment marker x1/h
+    ctx.fillStyle = pal.thermalStroke;
+    ctx.beginPath();
+    ctx.arc(reattX, botY, 3.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    const x1OverH = (3.8 + reSweep * 7.6).toFixed(1);
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = pal.label;
+    ctx.fillText(`MAC 2D · Re=${reVal} · x₁/h=${x1OverH}`, 14, h - 13);
+  };
+
+  let last = performance.now();
+  draw(0);
+  if (!reducedMotion) {
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (!isVisible || document.hidden) return;
+      draw(dt);
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  const themeObserver = new MutationObserver(() => draw(0));
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+  cleanups.push(() => {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    parentCard.removeEventListener('pointerenter', onEnter);
+    parentCard.removeEventListener('pointerleave', onLeave);
+    window.removeEventListener('resize', resize);
+    visObserver.disconnect();
+    themeObserver.disconnect();
+  });
+}
+
 function initCardFlowPreviews() {
   while (cleanups.length) {
     cleanups.pop()?.();
@@ -775,6 +1007,9 @@ function initCardFlowPreviews() {
   });
   document.querySelectorAll<HTMLCanvasElement>('canvas[data-flow-preview="icing"]').forEach((c) => {
     mountIcingCardPreview(c);
+  });
+  document.querySelectorAll<HTMLCanvasElement>('canvas[data-flow-preview="fdm-flow"]').forEach((c) => {
+    mountFdmCardPreview(c);
   });
 }
 
