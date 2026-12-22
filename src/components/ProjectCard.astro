@@ -14,13 +14,16 @@ const indexStr = String(index + 1).padStart(2, '0');
 const hasLiveFlowPreview =
   data.interactiveLab?.id === 'flat-plate-boundary-layer' ||
   data.interactiveLab?.id === 'airfoil-boundary-layer' ||
-  data.interactiveLab?.id === 'airfoil-icing';
+  data.interactiveLab?.id === 'airfoil-icing' ||
+  data.interactiveLab?.id === 'lid-driven-cavity-steps';
 const flowPreviewKind =
-  data.interactiveLab?.id === 'airfoil-icing'
-    ? 'icing'
-    : data.interactiveLab?.id === 'airfoil-boundary-layer'
-      ? 'airfoil'
-      : 'flat-plate';
+  data.interactiveLab?.id === 'lid-driven-cavity-steps'
+    ? 'fdm-flow'
+    : data.interactiveLab?.id === 'airfoil-icing'
+      ? 'icing'
+      : data.interactiveLab?.id === 'airfoil-boundary-layer'
+        ? 'airfoil'
+        : 'flat-plate';
 const isComingSoon = data.status === 'coming-soon';
 ---
 
@@ -47,11 +50,13 @@ const isComingSoon = data.status === 'coming-soon';
             <canvas
               data-flow-preview={flowPreviewKind}
               aria-label={
-                flowPreviewKind === 'icing'
-                  ? 'Live animated 2D airfoil icing, droplet impingement, and multi-step accretion preview'
-                  : flowPreviewKind === 'airfoil'
-                    ? 'Live animated 2D airfoil streamlines and boundary layer preview'
-                    : 'Live animated flat-plate hydrodynamic and thermal boundary layer flow'
+                flowPreviewKind === 'fdm-flow'
+                  ? 'Live animated 2D MAC cavity vortex and backward-facing step separation bubble preview'
+                  : flowPreviewKind === 'icing'
+                    ? 'Live animated 2D airfoil icing, droplet impingement, and multi-step accretion preview'
+                    : flowPreviewKind === 'airfoil'
+                      ? 'Live animated 2D airfoil streamlines and boundary layer preview'
+                      : 'Live animated flat-plate hydrodynamic and thermal boundary layer flow'
               }
               class="block h-full w-full"
             ></canvas>
