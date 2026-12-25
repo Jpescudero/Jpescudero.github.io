@@ -1,0 +1,374 @@
+---
+/**
+ * Live Pyodide BFS / FFS Multi-Height & Free-Slip Step Study.
+ *
+ * Executes the authentic pure-Python `fdm_flow` solver (`NumPy 2.x + SciPy`)
+ * lazily inside a dedicated ES-module Web Worker using Pyodide >= 0.27.
+ */
+interface Props {
+  notebookUrl?: string;
+}
+
+const { notebookUrl } = Astro.props;
+---
+
+<section id="step-sweep-pyodide-lab" class="not-prose editorial-card my-8 overflow-hidden">
+  <div id="step-py-root" class="relative z-10">
+    <!-- Top Header -->
+    <div class="orano-hatch border-b border-[var(--border)] px-5 py-4 sm:px-7">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="h-2.5 w-2.5 bg-[#56ccf2]" aria-hidden="true"></span>
+          <div>
+            <h2 class="font-display text-sm font-medium uppercase tracking-[0.18em] text-[var(--fg)] sm:text-base">
+              Pyodide Live Step-Height &amp; Free-Slip Lab (BFS / FFS)
+            </h2>
+            <p class="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
+              Runs the real <code class="font-mono text-[var(--fg)]">fdm_flow</code> Python solver (NumPy 2.x + SciPy <code class="font-mono text-[var(--fg)]">splu</code>) directly in your browser
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span
+            id="step-py-status-badge"
+            class="border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 py-1 font-display text-[10px] font-medium uppercase tracking-[0.18em] text-[var(--fg)]"
+          >
+            LAZY IDLE
+          </span>
+          <span
+            id="step-py-runtime-badge"
+            class="border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#3e5c76] dark:text-[#748cab]"
+          >
+            PYODIDE v0.27.7 &middot; LAZY
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slim Progress Bar & Status Strip -->
+    <div class="border-b border-[var(--border)] bg-[var(--bg)]/70">
+      <div class="h-[3px] w-full overflow-hidden bg-[var(--border)]">
+        <div
+          id="step-py-progress-bar"
+          class="h-full bg-[#3e5c76] transition-all duration-300 dark:bg-[#748cab]"
+          style="width: 0%"
+        ></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-2 font-mono text-[10.5px] text-[var(--fg-secondary)] sm:px-7">
+        <span id="step-py-progress-msg">
+          Idle &middot; Click &ldquo;Compute&rdquo; or &ldquo;Run Sweep (0.20&ndash;0.60)&rdquo; to lazy-load Pyodide.
+        </span>
+        <span id="step-py-timing" class="text-[10px] text-[var(--fg-muted)]">&mdash;</span>
+      </div>
+    </div>
+
+    <!-- CFL / Runtime Error Alert (hidden until needed) -->
+    <div
+      id="step-py-error-bar"
+      role="alert"
+      class="hidden border-b border-[#c85a2b]/50 bg-[#c85a2b]/10 px-5 py-2.5 font-mono text-[10.5px] text-[#8d3816] dark:border-[#e88d55]/50 dark:bg-[#e88d55]/12 dark:text-[#f2b48d] sm:px-7"
+    >
+      <span id="step-py-error-text"></span>
+    </div>
+
+    <!-- Dual Viewports: 2D Field + Accumulated Sweep Trend -->
+    <div class="grid border-b border-[var(--border)] lg:grid-cols-2">
+      <!-- VIEWPORT 01: 2D Scalar Field + ψ Contours + Solid Step Mask -->
+      <div class="flex flex-col border-b border-[var(--border)] lg:border-r lg:border-b-0">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="flex items-center gap-2">
+            <span class="font-display text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--fg)]">
+              01 // 2D Field &amp; &psi;
+            </span>
+            <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="group" aria-label="2D scalar variable">
+              <button type="button" data-step-py-var="speed" class="px-1.5 py-0.5 text-[9px] tracking-[0.06em] transition cursor-pointer">|u|</button>
+              <button type="button" data-step-py-var="pressure" class="px-1.5 py-0.5 text-[9px] tracking-[0.06em] transition cursor-pointer">p</button>
+              <button type="button" data-step-py-var="omega" class="px-1.5 py-0.5 text-[9px] tracking-[0.06em] transition cursor-pointer">&omega;</button>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button type="button" id="step-py-btn-zoom" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Full Domain
+            </button>
+            <button type="button" id="step-py-btn-stream" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] transition cursor-pointer">
+              Stream
+            </button>
+          </div>
+        </div>
+
+        <div class="relative h-[285px] w-full sm:h-[325px]">
+          <canvas
+            id="step-py-viewport-canvas"
+            data-cursor="card"
+            data-cursor-label="FIELD"
+            class="block h-full w-full"
+          ></canvas>
+        </div>
+      </div>
+
+      <!-- VIEWPORT 02: Session Trend Comparison vs h/H + Wall Cf(x) -->
+      <div class="flex flex-col">
+        <div class="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg)]/65 px-4 py-1.5 font-mono text-[10px]">
+          <div class="inline-flex border border-[var(--border)] bg-[var(--bg)] p-[1px]" role="tablist" aria-label="Step sweep comparison charts">
+            <button type="button" role="tab" data-step-py-tab="trend" aria-selected="true" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.09em] transition cursor-pointer">
+              Sweep Trend
+            </button>
+            <button type="button" role="tab" data-step-py-tab="cf" aria-selected="false" class="px-2 py-0.5 text-[9px] uppercase tracking-[0.09em] transition cursor-pointer">
+              Wall C<sub>f</sub>(x)
+            </button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span id="step-py-cache-count" class="text-[9.5px] text-[var(--fg-muted)]">0 cached</span>
+            <button type="button" id="step-py-btn-clear" class="border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-[0.08em] text-[var(--fg-muted)] transition hover:border-[var(--border-strong)] hover:text-[var(--fg)] cursor-pointer">
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div class="relative h-[285px] w-full sm:h-[325px]">
+          <canvas
+            id="step-py-trend-canvas"
+            data-cursor="card"
+            data-cursor-label="TREND"
+            class="block h-full w-full"
+          ></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6-Cell KPI & Numerical Diagnostics Strip -->
+    <div class="grid grid-cols-2 border-b border-[var(--border)] bg-[var(--bg)]/55 font-mono sm:grid-cols-3 lg:grid-cols-6">
+      <div class="border-r border-b border-[var(--border)] px-3.5 py-2.5 lg:border-b-0">
+        <p id="step-py-kpi-label-1" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">Reattachment x₁/H</p>
+        <p id="step-py-kpi-val-1" class="mt-0.5 text-xs font-semibold text-[#c85a2b] dark:text-[#e88d55]">&mdash;</p>
+      </div>
+      <div class="border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r lg:border-b-0">
+        <p id="step-py-kpi-label-2" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">Length x₁/h</p>
+        <p id="step-py-kpi-val-2" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="border-r border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r-0 lg:border-r lg:border-b-0">
+        <p id="step-py-kpi-label-3" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">Upper Bubble [x₂,x₃]/H</p>
+        <p id="step-py-kpi-val-3" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="border-b border-[var(--border)] px-3.5 py-2.5 sm:border-r lg:border-b-0">
+        <p id="step-py-kpi-label-4" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">max |&nabla;&middot;u|</p>
+        <p id="step-py-kpi-val-4" class="mt-0.5 text-xs font-semibold text-[#1f7a4d] dark:text-[#65c18c]">&mdash;</p>
+      </div>
+      <div class="border-r border-[var(--border)] px-3.5 py-2.5">
+        <p id="step-py-kpi-label-5" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">Mass Error Rel</p>
+        <p id="step-py-kpi-val-5" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+      <div class="px-3.5 py-2.5">
+        <p id="step-py-kpi-label-6" class="text-[9px] tracking-[0.12em] text-[var(--fg-muted)]">Steps &middot; Status</p>
+        <p id="step-py-kpi-val-6" class="mt-0.5 text-xs font-semibold text-[var(--fg)]">&mdash;</p>
+      </div>
+    </div>
+
+    <!-- Physical Context Note Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/80 px-5 py-2.5 font-mono text-[10.5px] leading-relaxed text-[var(--fg-secondary)] sm:px-7">
+      <p class="max-w-4xl">
+        <span class="mr-1.5 font-semibold text-[var(--fg)]">Top BC physics:</span>
+        <em>Free-slip</em> (<span class="text-[var(--fg)]">v = 0, &part;u/&part;y = 0</span>) represents the symmetry plane of a symmetric <span class="text-[var(--fg)]">2H</span> channel paired with a <em>half-Poiseuille</em> inlet (<span class="text-[var(--fg)]">u(y) = 1.5 U<sub>mean</sub> &eta;(2&minus;&eta;)</span>). At low FFS step heights (<span class="text-[var(--fg)]">h/H &le; 0.30</span>), corner bubbles may be unresolved (<span class="text-[var(--fg)]">null</span>).
+      </p>
+      {
+        notebookUrl && (
+          <a
+            href={notebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="shrink-0 text-[var(--fg)] underline-offset-4 hover:underline"
+          >
+            Walkthrough Notebook &nearr;
+          </a>
+        )
+      }
+    </div>
+
+    <!-- Two Control Cards Side by Side -->
+    <div class="grid lg:grid-cols-2">
+      <!-- CARD 01: Geometry, h/H, Re, Top BC -->
+      <div class="border-b border-[var(--border)] p-5 sm:p-6 lg:border-r lg:border-b-0">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+          <h3 class="font-display text-xs font-medium uppercase tracking-[0.18em] text-[var(--fg)]">
+            Card 01 // Geometry, Step Height &amp; Top BC
+          </h3>
+          <span id="step-py-ratio-readout" class="font-mono text-[10px] font-semibold text-[#c85a2b] dark:text-[#e88d55]">
+            ER = H/(H&minus;h) = 2.00
+          </span>
+        </div>
+
+        <!-- Geometry Toggle -->
+        <div class="mt-4">
+          <span class="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+            Step Geometry
+          </span>
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="Step flow geometry">
+            <button
+              type="button"
+              data-step-py-geom="backward_facing_step"
+              class="border border-[var(--border)] px-3 py-2 font-display text-[10.5px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Backward-Facing (BFS)
+            </button>
+            <button
+              type="button"
+              data-step-py-geom="forward_facing_step"
+              class="border border-[var(--border)] px-3 py-2 font-display text-[10.5px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Forward-Facing (FFS)
+            </button>
+          </div>
+        </div>
+
+        <!-- Step Height Slider h/H (0.15 - 0.65, step 0.05) -->
+        <div class="mt-5">
+          <div class="flex items-center justify-between font-mono text-[10.5px]">
+            <label for="step-py-h-slider" class="uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              Step Height Ratio (<span class="normal-case text-[var(--fg)]">h/H</span>)
+            </label>
+            <span id="step-py-h-readout" class="font-semibold text-[#c85a2b] dark:text-[#e88d55]">h/H = 0.50</span>
+          </div>
+          <input
+            id="step-py-h-slider"
+            type="range"
+            min="0.15"
+            max="0.65"
+            step="0.05"
+            value="0.50"
+            class="sim-slider mt-2.5 w-full"
+          />
+          <div class="relative mt-1.5 h-3.5 font-mono text-[9px] text-[var(--fg-muted)]">
+            <span class="absolute left-0">0.15</span>
+            <span class="absolute left-[30%] -translate-x-1/2">0.30</span>
+            <span class="absolute left-[50%] -translate-x-1/2">0.40</span>
+            <span class="absolute left-[70%] -translate-x-1/2">0.50</span>
+            <span class="absolute left-[90%] -translate-x-1/2">0.60</span>
+            <span class="absolute right-0">0.65</span>
+          </div>
+        </div>
+
+        <!-- Reynolds Number Slider (50 - 600) -->
+        <div class="mt-5">
+          <div class="flex items-center justify-between font-mono text-[10.5px]">
+            <label for="step-py-re-slider" class="uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              Reynolds Number (<span class="normal-case text-[var(--fg)]">Re</span>)
+            </label>
+            <span id="step-py-re-readout" class="font-semibold text-[var(--fg)]">Re = 400</span>
+          </div>
+          <input
+            id="step-py-re-slider"
+            type="range"
+            min="50"
+            max="600"
+            step="10"
+            value="400"
+            class="sim-slider mt-2.5 w-full"
+          />
+          <div class="relative mt-1.5 h-3.5 font-mono text-[9px] text-[var(--fg-muted)]">
+            <span class="absolute left-0">50</span>
+            <span class="absolute left-[27.3%] -translate-x-1/2">200</span>
+            <span class="absolute left-[63.6%] -translate-x-1/2">400</span>
+            <span class="absolute right-0">600</span>
+          </div>
+        </div>
+
+        <!-- Top Boundary Condition Toggle -->
+        <div class="mt-5">
+          <div class="flex flex-wrap items-center justify-between gap-1 font-mono text-[10px]">
+            <span class="uppercase tracking-[0.12em] text-[var(--fg-muted)]">Top Boundary Condition</span>
+            <span id="step-py-bc-note" class="text-[9.5px] text-[var(--fg-muted)]">v=0, &part;u/&part;y=0 &middot; half-Poiseuille inlet</span>
+          </div>
+          <div class="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="Top boundary condition">
+            <button
+              type="button"
+              data-step-py-bc="slip"
+              class="border border-[var(--border)] px-3 py-1.5 font-display text-[10px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              Free-slip (symmetry)
+            </button>
+            <button
+              type="button"
+              data-step-py-bc="wall"
+              class="border border-[var(--border)] px-3 py-1.5 font-display text-[10px] uppercase tracking-[0.12em] transition cursor-pointer"
+            >
+              No-slip wall
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 02: Mesh Quality, Explicit Execution & Parametric Sweep -->
+      <div class="flex flex-col justify-between p-5 sm:p-6">
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <h3 class="font-display text-xs font-medium uppercase tracking-[0.18em] text-[var(--fg)]">
+              Card 02 // Mesh Quality &amp; Pyodide Execution
+            </h3>
+            <span class="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[var(--fg-muted)]">
+              In-Memory Cache
+            </span>
+          </div>
+
+          <!-- Mesh Quality Selector -->
+          <div class="mt-4">
+            <span class="block font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--fg-muted)]">
+              MAC Grid Resolution
+            </span>
+            <div class="mt-1.5 grid grid-cols-2 gap-1.5" role="group" aria-label="Mesh quality">
+              <button
+                type="button"
+                data-step-py-quality="fast"
+                class="border border-[var(--border)] px-3 py-2 font-display text-[10px] uppercase tracking-[0.12em] transition cursor-pointer"
+              >
+                Fast (live, n<sub>y</sub>=20)
+              </button>
+              <button
+                type="button"
+                data-step-py-quality="fine"
+                class="border border-[var(--border)] px-3 py-2 font-display text-[10px] uppercase tracking-[0.12em] transition cursor-pointer"
+              >
+                Fine (slower, n<sub>y</sub>=40)
+              </button>
+            </div>
+            <p class="mt-2 font-mono text-[9.5px] leading-relaxed text-[var(--fg-muted)]">
+              At <span class="text-[var(--fg)]">n<sub>y</sub>=20</span> (<span class="text-[var(--fg)]">&Delta;y=0.05</span>), every <span class="text-[var(--fg)]">h/H</span> step of 0.05 aligns identically with MAC cell faces (BFS <span class="text-[var(--fg)]">100&times;20</span>, FFS <span class="text-[var(--fg)]">100&times;20</span>). Fine mode runs <span class="text-[var(--fg)]">240&times;40 / 200&times;40</span> at <span class="text-[var(--fg)]">tol=10<sup>&minus;5</sup></span>.
+            </p>
+          </div>
+
+          <!-- Explicit Action Buttons -->
+          <div class="mt-5 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              id="step-py-btn-compute"
+              class="btn-primary flex-1 min-w-[140px] cursor-pointer"
+            >
+              <span id="step-py-btn-compute-label">Compute</span>
+            </button>
+            <button
+              type="button"
+              id="step-py-btn-sweep"
+              class="btn-secondary flex-1 min-w-[180px] cursor-pointer"
+            >
+              Run Sweep (0.20&ndash;0.60)
+            </button>
+          </div>
+
+          <p id="step-py-dirty-hint" class="mt-3 font-mono text-[10px] text-[var(--fg-muted)]">
+            Parameters changed &mdash; click Compute to run Python solver.
+          </p>
+        </div>
+
+        <div class="mt-5 border-t border-[var(--border)] pt-3.5 font-mono text-[9.5px] leading-relaxed text-[var(--fg-muted)]">
+          Source modules fetched directly from <code class="text-[var(--fg)]">/py/fdm_flow/</code> (identical Python package used in the repo validation suite; zero separate JS rewrite). Revisiting any solved <code class="text-[var(--fg)]">(geom, Re, h/H, bc, mesh)</code> returns instantaneously from browser cache.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import '@/scripts/step-sweep-lab';
+</script>

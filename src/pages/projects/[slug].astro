@@ -5,6 +5,7 @@ import BoundaryLayerLab from '@/components/BoundaryLayerLab.astro';
 import AirfoilLab from '@/components/AirfoilLab.astro';
 import IcingLab from '@/components/IcingLab.astro';
 import FdmFlowLab from '@/components/FdmFlowLab.astro';
+import StepSweepPyodideLab from '@/components/StepSweepPyodideLab.astro';
 import InteractiveLabSlot from '@/components/InteractiveLabSlot.astro';
 import StatusBadge from '@/components/StatusBadge.astro';
 import { SITE } from '@/config/site';
@@ -122,7 +123,10 @@ const formattedDate = data.date.toLocaleDateString('en-US', {
       ) : isLiveIcingLab ? (
         <IcingLab notebookUrl={data.notebookUrl} />
       ) : isLiveFdmFlowLab ? (
-        <FdmFlowLab notebookUrl={data.notebookUrl} />
+        <>
+          <FdmFlowLab notebookUrl={data.notebookUrl} />
+          <StepSweepPyodideLab notebookUrl={data.notebookUrl} />
+        </>
       ) : (
         <figure class="figure-frame my-10" data-reveal>
           <img
