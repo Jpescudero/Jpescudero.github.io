@@ -19,6 +19,7 @@ import {
   solvePotentialFlow,
   type IcingInputs,
   type IcingWorkerPayload,
+  type RimeDensityModel,
 } from '@/lib/icing';
 import type { IcingWorkerRequest, IcingWorkerResponse } from '@/lib/icing/icingWorker.ts';
 import { drawIcingChart, type ChartTransform, type IcingChartTab } from './icing-charts.ts';
@@ -74,6 +75,7 @@ function initIcingLab() {
   const kpiRegime = document.getElementById('ic-kpi-regime')!;
   const kpiLimits = document.getElementById('ic-kpi-limits')!;
   const kpiThick = document.getElementById('ic-kpi-thick')!;
+  const kpiRho = document.getElementById('ic-kpi-rho')!;
   const kpiMass = document.getElementById('ic-kpi-mass')!;
   const kpiIps = document.getElementById('ic-kpi-ips')!;
   const kpiFlight = document.getElementById('ic-kpi-flight')!;
@@ -157,6 +159,9 @@ function initIcingLab() {
     document.querySelectorAll<HTMLButtonElement>('[data-ic-steps]').forEach((btn) => {
       setToggleStyle(btn, Number(btn.dataset.icSteps) === inputs.n_steps);
     });
+    document.querySelectorAll<HTMLButtonElement>('[data-ic-rho-model]').forEach((btn) => {
+      setToggleStyle(btn, btn.dataset.icRhoModel === inputs.rime_density_model);
+    });
     document.querySelectorAll<HTMLButtonElement>('[data-ic-preset]').forEach((btn) => {
       setToggleStyle(btn, btn.dataset.icPreset === activePresetId);
     });
@@ -174,18 +179,18 @@ function initIcingLab() {
     if (mach > 0.35) {
       warnings.push(`M = ${mach.toFixed(2)} > 0.35 (compressibility effects not modeled)`);
     }
-    if (Math.abs(inputs.alpha_deg) > 9.0) {
-      warnings.push(`|α| = ${Math.abs(inputs.alpha_deg).toFixed(1)}° > 9° (inviscid separation risk)`);
+    if (Math.abs(inputs.alpha_deg) > 8.0) {
+      warnings.push(`|α| = ${Math.abs(inputs.alpha_deg).toFixed(1)}° > 8° (inviscid separation risk)`);
     }
-    if (inputs.mvd_um > 50.0) {
-      warnings.push(`MVD = ${inputs.mvd_um.toFixed(0)} µm > 50 µm (outside Appendix C: SLD regime)`);
+    if (inputs.mvd_um < 15.0 || inputs.mvd_um > 40.0) {
+      warnings.push(`MVD = ${inputs.mvd_um.toFixed(0)} µm outside Appendix C (15–40 µm)`);
     }
     if (
       payload &&
       payload.summary.regime === 'Glaze' &&
       payload.summary.max_thickness_mm / (inputs.chord_m * 1000) > 0.025
     ) {
-      warnings.push('thick glaze horns (real separation behind ice not resolved)');
+      warnings.push('thick glaze horns (qualitative: real separation/beading not resolved)');
     }
 
     if (warnings.length > 0) {
@@ -194,7 +199,7 @@ function initIcingLab() {
     } else {
       validityDot.style.backgroundColor = '#65c18c';
       validityText.textContent =
-        'Valid domain: attached potential flow, M ≤ 0.35, |α| ≤ 9°, MVD ≤ 50 µm (Appendix C).';
+        'Valid domain: attached potential flow, M ≤ 0.35, |α| ≤ 8°, MVD 15–40 µm (Appendix C).';
     }
   }
 
@@ -239,6 +244,7 @@ function initIcingLab() {
     kpiRegime.textContent = `${regimeLabel} (${s.n_stag.toFixed(2)})`;
     kpiLimits.textContent = `${(s.s_lower * 1000).toFixed(1)} / ${(s.s_upper * 1000).toFixed(1)}`;
     kpiThick.textContent = `${s.max_thickness_mm.toFixed(2)} mm`;
+    kpiRho.textContent = `ρ_rime ${Math.round(p.rho_rime_kg_m3)} kg/m³`;
     kpiMass.textContent = `${s.total_frozen_mass_kg_m.toFixed(3)} kg/m`;
     kpiIps.textContent = `${s.p_ips_total_kw_m.toFixed(2)} kW/m`;
     timingEl.textContent = `${p.timing.t_total_ms.toFixed(0)} ms · ${p.contours.length - 1} layer${p.contours.length - 1 === 1 ? '' : 's'}`;
@@ -395,13 +401,14 @@ function initIcingLab() {
     }
   });
 
-  // Presets
+  // Presets (keep selected rime_density_model for quick Before vs After comparisons)
   document.querySelectorAll<HTMLButtonElement>('[data-ic-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const preset = ICING_PRESETS.find((p) => p.id === btn.dataset.icPreset);
       if (!preset) return;
+      const currentRhoModel = inputs.rime_density_model;
       customSelig = undefined;
-      inputs = { ...preset.inputs };
+      inputs = { ...preset.inputs, rime_density_model: currentRhoModel };
       activePresetId = preset.id;
       syncUiFromInputs();
       dispatchSolve(false);
@@ -413,6 +420,18 @@ function initIcingLab() {
     btn.addEventListener('click', () => {
       inputs.n_steps = Number(btn.dataset.icSteps);
       activePresetId = null;
+      syncUiFromInputs();
+      dispatchSolve(false);
+    });
+  });
+
+  // Rime density model (v2.1 Macklin vs legacy v2.0 Fixed 500 kg/m³)
+  document.querySelectorAll<HTMLButtonElement>('[data-ic-rho-model]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const model = btn.dataset.icRhoModel as RimeDensityModel;
+      if (model !== 'macklin' && model !== 'fixed') return;
+      if (inputs.rime_density_model === model) return;
+      inputs.rime_density_model = model;
       syncUiFromInputs();
       dispatchSolve(false);
     });

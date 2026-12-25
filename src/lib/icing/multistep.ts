@@ -22,6 +22,7 @@ import {
   type IcingStepResult,
   type IcingWorkerPayload,
   type MultiStepResult,
+  type RimeDensityModel,
   type StepTiming,
 } from './types.ts';
 
@@ -44,6 +45,7 @@ export interface MultiStepOptions {
   n_beta_rays?: number;
   bisect_steps?: number;
   max_cond_number?: number;
+  rime_density_model?: RimeDensityModel;
 }
 
 /** Run the coupled multi-step icing simulation loop. */
@@ -71,6 +73,8 @@ export function runMultistepIcing(
   const n_beta_rays = opts.n_beta_rays ?? DEFAULT_ICING_PARAMS.n_beta_rays;
   const bisect_steps = opts.bisect_steps ?? DEFAULT_ICING_PARAMS.bisect_steps;
   const max_cond_number = opts.max_cond_number ?? 1.0e8;
+  const rime_density_model =
+    opts.rime_density_model ?? DEFAULT_ICING_PARAMS.rime_density_model;
 
   if (!Number.isInteger(n_steps) || n_steps < 1) {
     throw new Error(`n_steps debe ser un entero >= 1 (recibido: ${n_steps}).`);
@@ -131,7 +135,15 @@ export function runMultistepIcing(
 
     // 3. Rough thermal boundary layer & 1D Messinger balance
     t0 = performance.now();
-    const mess = solveMessinger(flow, drops, air, dt_s, ks_m, smooth_passes);
+    const mess = solveMessinger(
+      flow,
+      drops,
+      air,
+      dt_s,
+      ks_m,
+      smooth_passes,
+      rime_density_model
+    );
     const tMess = performance.now() - t0;
 
     const deK = mess.thickness_m.slice();
@@ -248,6 +260,7 @@ export function runMultistepIcing(
     final_flow: last.flow,
     final_droplets: last.droplets,
     final_messinger: last.messinger,
+    rime_density_model,
   };
 }
 
@@ -277,6 +290,7 @@ export function runIcingFromInputs(
     n_display_rays: inputs.n_display_rays,
     n_beta_rays: inputs.n_beta_rays,
     bisect_steps: inputs.bisect_steps,
+    rime_density_model: inputs.rime_density_model,
   });
 }
 
@@ -369,6 +383,8 @@ export function packIcingPayload(ms: MultiStepResult): IcingWorkerPayload {
     beta0_lb: drops.beta0_lb,
     beta_stag: drops.beta_stag,
     t_rec_turb_c: mess.t_rec_turb_c,
+    rime_density_model: mess.rime_density_model,
+    rho_rime_kg_m3: mess.rho_rime_kg_m3,
     air: ms.air,
     timing: ms.total_timing,
   };

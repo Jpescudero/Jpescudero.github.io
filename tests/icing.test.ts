@@ -4,10 +4,15 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  RHO_ICE_GLAZE,
+  RHO_ICE_RIME,
+  RHO_ICE_RIME_MIN,
+  macklinRimeDensity,
   packIcingPayload,
   runIcingFromInputs,
   type IcingInputs,
   type IcingRegime,
+  type RimeDensityModel,
 } from '../src/lib/icing/index.ts';
 
 interface ValidationSummary {
@@ -64,6 +69,72 @@ interface ValidationSuite {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixturePath = join(__dirname, 'fixtures', 'icing_validation_cases.json');
 const suite = JSON.parse(readFileSync(fixturePath, 'utf-8')) as ValidationSuite;
+
+test('Icing validation fixture matches v2.1 contract schema_version 1.1.0', () => {
+  assert.equal(suite.schema_version, '1.1.0');
+  assert.equal(suite.cases.length, 6);
+  for (const gc of suite.cases) {
+    assert.equal(gc.inputs.rime_density_model, 'macklin');
+  }
+});
+
+test('macklinRimeDensity empirical correlation, clamps, and monotonicity', () => {
+  // Warm cutoff (t_surface_c >= -0.05) -> glaze density
+  assert.equal(macklinRimeDensity(20, 67, -0.05), RHO_ICE_GLAZE);
+  assert.equal(macklinRimeDensity(20, 67, 0.0), RHO_ICE_GLAZE);
+  assert.equal(macklinRimeDensity(20, 67, 2.0), RHO_ICE_GLAZE);
+
+  // NASA TM-105743 g_m15F (Pure Rime, -15 F / -28.4 C, 20 um, 67 m/s) -> ~878 kg/m3
+  const rhoNasa = macklinRimeDensity(20, 67, -28.4);
+  assert.ok(isClose(rhoNasa, 878.0, 0.01, 1.0), `expected ~878 kg/m3, got ${rhoNasa}`);
+
+  // Floor clamp (300 kg/m3) for slow/tiny/frigid droplets and non-positive speed
+  assert.equal(macklinRimeDensity(10, 10, -40), RHO_ICE_RIME_MIN);
+  assert.equal(macklinRimeDensity(25, 0, -25), RHO_ICE_RIME_MIN);
+  assert.equal(macklinRimeDensity(25, -5, -25), RHO_ICE_RIME_MIN);
+
+  // Ceiling clamp (917 kg/m3) for Cold Rime preset (25 um, 80 m/s, -25 C)
+  assert.equal(macklinRimeDensity(25, 80, -25), RHO_ICE_GLAZE);
+
+  // Monotonicity: larger MVD, higher speed, or warmer sub-freezing surface -> denser rime
+  assert.ok(macklinRimeDensity(20, 50, -30) > macklinRimeDensity(15, 50, -30));
+  assert.ok(macklinRimeDensity(18, 60, -30) > macklinRimeDensity(18, 40, -30));
+  assert.ok(macklinRimeDensity(18, 50, -20) > macklinRimeDensity(18, 50, -35));
+});
+
+test('Icing rime_density_model: macklin vs fixed comparison and validation error', () => {
+  const rime1 = suite.cases.find((c) => c.id === 'naca0012_rime_1step')!;
+  const resMacklin = packIcingPayload(
+    runIcingFromInputs({ ...rime1.inputs, rime_density_model: 'macklin' })
+  );
+  const resFixed = packIcingPayload(
+    runIcingFromInputs({ ...rime1.inputs, rime_density_model: 'fixed' })
+  );
+
+  assert.equal(resMacklin.rime_density_model, 'macklin');
+  assert.equal(resMacklin.rho_rime_kg_m3, RHO_ICE_GLAZE);
+  assert.equal(resFixed.rime_density_model, 'fixed');
+  assert.equal(resFixed.rho_rime_kg_m3, RHO_ICE_RIME);
+
+  // Same frozen mass in single-step pure rime, but Macklin is significantly thinner
+  assert.ok(
+    isClose(resMacklin.summary.total_frozen_mass_kg_m, resFixed.summary.total_frozen_mass_kg_m, 1e-6, 1e-9),
+    'frozen mass must be identical between macklin and fixed in single-step rime'
+  );
+  assert.ok(resMacklin.summary.max_thickness_mm < resFixed.summary.max_thickness_mm);
+  assert.ok(isClose(resFixed.summary.max_thickness_mm, 22.9583, 1e-3, 1e-3));
+  assert.ok(isClose(resMacklin.summary.max_thickness_mm, 12.5182, 1e-3, 1e-3));
+
+  // Invalid model throws explicitly
+  assert.throws(
+    () =>
+      runIcingFromInputs({
+        ...rime1.inputs,
+        rime_density_model: 'invalid' as RimeDensityModel,
+      }),
+    /rime_density_model/
+  );
+});
 
 function isClose(got: number, ref: number, rtol: number, atol: number): boolean {
   return Math.abs(got - ref) <= atol + rtol * Math.abs(ref);

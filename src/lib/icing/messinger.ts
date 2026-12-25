@@ -17,6 +17,7 @@ import {
   M_RATIO,
   RHO_ICE_GLAZE,
   RHO_ICE_RIME,
+  macklinRimeDensity,
   saturationVaporPressure,
 } from './atmosphere.ts';
 import type {
@@ -27,7 +28,25 @@ import type {
   IcingRegime,
   MessingerResult,
   PotentialFlowResult,
+  RimeDensityModel,
 } from './types.ts';
+
+function resolveRimeDensity(
+  rimeDensityModel: RimeDensityModel,
+  mvdUm: number,
+  vInf: number,
+  tInfC: number
+): number {
+  if (rimeDensityModel === 'macklin') {
+    return macklinRimeDensity(mvdUm, vInf, tInfC);
+  }
+  if (rimeDensityModel === 'fixed') {
+    return RHO_ICE_RIME;
+  }
+  throw new Error(
+    `rime_density_model inválido: ${String(rimeDensityModel)}. Usa 'macklin' o 'fixed'.`
+  );
+}
 
 function heatTermsAtTs(
   tSC: number,
@@ -165,7 +184,9 @@ function marchBranchMessinger(
   air: AirProperties,
   exposureS: number,
   tRecLamC: number,
-  tRecTurbC: number
+  tRecTurbC: number,
+  mvdUm = 25.0,
+  rimeDensityModel: RimeDensityModel = 'macklin'
 ): BranchMessinger {
   const n = ds.length;
   const m_imp = new Float64Array(n);
@@ -181,6 +202,7 @@ function marchBranchMessinger(
   const q_ips_kw_m2 = new Float64Array(n);
 
   const tInfC = air.oat_c;
+  const rhoRimeVal = resolveRimeDensity(rimeDensityModel, mvdUm, vInf, tInfC);
   let mRbPrev = 0.0;
   let dsPrev = 0.0;
 
@@ -202,13 +224,13 @@ function marchBranchMessinger(
 
     let nI = 0.0;
     let mRbI = 0.0;
-    let rhoI = RHO_ICE_RIME;
+    let rhoI = rhoRimeVal;
     let eI = 0.0;
     if (isWet) {
       const qNet = qc + qe + qs - qk;
       nI = Math.min(Math.max(qNet / (mInI * L_FUSION), 0.0), 1.0);
       mRbI = (1.0 - nI) * mInI;
-      rhoI = RHO_ICE_GLAZE - (RHO_ICE_GLAZE - RHO_ICE_RIME) * nI;
+      rhoI = RHO_ICE_GLAZE - (RHO_ICE_GLAZE - rhoRimeVal) * nI;
       eI = (nI * mInI * exposureS) / rhoI;
     }
 
@@ -331,7 +353,8 @@ export function solveMessinger(
   air: AirProperties,
   exposure_s = 360.0,
   ks_m = 0.5e-3,
-  smooth_passes = 2
+  smooth_passes = 2,
+  rime_density_model: RimeDensityModel = 'macklin'
 ): MessingerResult {
   if (exposure_s < 0.0) {
     throw new Error('El tiempo de exposición debe ser no negativo.');
@@ -339,12 +362,18 @@ export function solveMessinger(
   if (ks_m < 0.0) {
     throw new Error('La rugosidad k_s debe ser no negativa.');
   }
+  if (rime_density_model !== 'macklin' && rime_density_model !== 'fixed') {
+    throw new Error(
+      `rime_density_model inválido: ${String(rime_density_model)}. Usa 'macklin' o 'fixed'.`
+    );
+  }
 
   const foil = flow.airfoil;
   const M = foil.n_panels;
   const c = foil.chord;
   const vInf = flow.v_inf;
   const lwcKgM3 = droplets.lwc_g_m3 * 1e-3;
+  const rho_rime_kg_m3 = resolveRimeDensity(rime_density_model, droplets.mvd_um, vInf, air.oat_c);
 
   const rLam = Math.sqrt(air.Pr);
   const rTurb = Math.pow(air.Pr, 1.0 / 3.0);
@@ -396,11 +425,13 @@ export function solveMessinger(
 
   const mUp = marchBranchMessinger(
     up.dsA, up.betaA, hcUp.h_c, hcUp.turb,
-    lwcKgM3, vInf, air, exposure_s, t_rec_lam_c, t_rec_turb_c
+    lwcKgM3, vInf, air, exposure_s, t_rec_lam_c, t_rec_turb_c,
+    droplets.mvd_um, rime_density_model
   );
   const mLo = marchBranchMessinger(
     lo.dsA, lo.betaA, hcLo.h_c, hcLo.turb,
-    lwcKgM3, vInf, air, exposure_s, t_rec_lam_c, t_rec_turb_c
+    lwcKgM3, vInf, air, exposure_s, t_rec_lam_c, t_rec_turb_c,
+    droplets.mvd_um, rime_density_model
   );
 
   const h_c = new Float64Array(M);
@@ -515,5 +546,7 @@ export function solveMessinger(
     x_ice,
     y_ice,
     node_thickness_m,
+    rime_density_model,
+    rho_rime_kg_m3,
   };
 }

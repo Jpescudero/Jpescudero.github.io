@@ -7,6 +7,8 @@ export type Naca4Code = string; // e.g. "0012", "2412"
 
 export type IcingRegime = 'Sin congelación' | 'Glaze' | 'Mixto' | 'Rime';
 
+export type RimeDensityModel = 'macklin' | 'fixed';
+
 export interface IcingInputs {
   airfoil: Naca4Code;
   chord_m: number;            // default 0.533
@@ -29,6 +31,7 @@ export interface IcingInputs {
   le_cluster_factor: number;  // default 0.22
   te_cluster_factor: number;  // default 0.65
   max_neighbor_ratio: number; // default 1.25
+  rime_density_model: RimeDensityModel; // default "macklin"
 }
 
 export const DEFAULT_ICING_PARAMS: Readonly<
@@ -46,6 +49,7 @@ export const DEFAULT_ICING_PARAMS: Readonly<
     | 'le_cluster_factor'
     | 'te_cluster_factor'
     | 'max_neighbor_ratio'
+    | 'rime_density_model'
   >
 > = {
   altitude_m: 0.0,
@@ -60,6 +64,7 @@ export const DEFAULT_ICING_PARAMS: Readonly<
   le_cluster_factor: 0.22,
   te_cluster_factor: 0.65,
   max_neighbor_ratio: 1.25,
+  rime_density_model: 'macklin',
 };
 
 export interface AirProperties {
@@ -192,6 +197,8 @@ export interface MessingerResult {
   x_ice: Float64Array;
   y_ice: Float64Array;
   node_thickness_m: Float64Array;
+  rime_density_model: RimeDensityModel;
+  rho_rime_kg_m3: number;
 }
 
 export interface ContourIntersection {
@@ -286,6 +293,7 @@ export interface MultiStepResult {
   final_flow: PotentialFlowResult;
   final_droplets: DropletResult;
   final_messinger: MessingerResult;
+  rime_density_model: RimeDensityModel;
 }
 
 export interface IcingSummary {
@@ -350,6 +358,8 @@ export interface IcingWorkerPayload {
   beta0_lb: number;
   beta_stag: number;
   t_rec_turb_c: number;
+  rime_density_model: RimeDensityModel;
+  rho_rime_kg_m3: number;
   air: AirProperties;
   timing: StepTiming;
 }

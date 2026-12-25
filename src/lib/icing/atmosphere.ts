@@ -33,7 +33,8 @@ export const S_K_K = 194.0; // K
 
 // Liquid water, vapor, and ice constants (near 0 °C)
 export const RHO_WATER = 1000.0; // kg/m³
-export const RHO_ICE_RIME = 500.0; // kg/m³
+export const RHO_ICE_RIME = 500.0; // kg/m³ (legacy 'fixed' mode only)
+export const RHO_ICE_RIME_MIN = 300.0; // kg/m³ (floor for 'macklin' mode)
 export const RHO_ICE_GLAZE = 917.0; // kg/m³
 export const CP_WATER = 4218.0; // J/(kg·K)
 export const CP_ICE = 2050.0; // J/(kg·K)
@@ -88,4 +89,28 @@ export function getAirProperties(altitude_m = 0.0, oat_c = -5.0): AirProperties 
 export function saturationVaporPressure(temp_c: number): number {
   const t = Number(temp_c);
   return 610.94 * Math.exp((17.625 * t) / (t + 243.04));
+}
+
+/**
+ * Empirical rime ice density according to Macklin (1962) [kg/m³]:
+ *   rho_rime = clamp(110 * (r_um * v_imp / (-t_surface_c))^0.76, RHO_ICE_RIME_MIN, RHO_ICE_GLAZE)
+ * where r_um = MVD / 2 [µm], v_imp = impact_speed_factor * v_inf [m/s], and t_surface_c < 0 [°C].
+ */
+export function macklinRimeDensity(
+  mvd_um: number,
+  v_inf: number,
+  t_surface_c: number,
+  impact_speed_factor = 0.65
+): number {
+  const tC = Number(t_surface_c);
+  if (tC >= -0.05) {
+    return RHO_ICE_GLAZE;
+  }
+  const rUm = 0.5 * Math.max(Number(mvd_um), 1e-3);
+  const vImp = Math.max(Number(impact_speed_factor) * Number(v_inf), 0.0);
+  const macklinR = (rUm * vImp) / (-tC);
+  if (macklinR <= 0.0) {
+    return RHO_ICE_RIME_MIN;
+  }
+  return Math.min(Math.max(110.0 * Math.pow(macklinR, 0.76), RHO_ICE_RIME_MIN), RHO_ICE_GLAZE);
 }

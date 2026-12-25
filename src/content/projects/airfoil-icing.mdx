@@ -63,18 +63,29 @@ This laboratory completes the physical sequence of three client-side interactive
 
 The pure TypeScript numerical engine (`src/lib/icing/`) is a line-by-line port of [`Jpescudero/ice-simulator`](https://github.com/Jpescudero/ice-simulator) running inside a **dedicated Web Worker** with *latest-wins* cancellation and transferable buffers (`Float64Array`):
 
-- **Atmosphere (`atmosphere.ts`)**: reuses `isaAtmosphere.ts` (ICAO/ISO 2533) for `p(h)` and `T_isa(h)`, computing `ρ_a` from `OAT`, Sutherland viscosity and thermal conductivity (`μ_a`, `k_a`), `Pr`, and Tetens/Magnus saturation vapor pressure.
+- **Atmosphere (`atmosphere.ts`)**: reuses `isaAtmosphere.ts` (ICAO/ISO 2533) for `p(h)` and `T_isa(h)`, computing `ρ_a` from `OAT`, Sutherland viscosity and thermal conductivity (`μ_a`, `k_a`), `Pr`, Tetens/Magnus saturation vapor pressure, and the **Macklin (1962)** empirical rime-density correlation (`macklinRimeDensity`, clamped to `[300, 917] kg/m³`).
 - **2D potential flow (`panelMethod.ts`)**: Hess–Smith panel method with Kutta condition, LU decomposition with partial pivoting, and condition-number monitoring on the Laplace matrix.
 - **Droplet trajectories (`droplets.ts`)**: deterministic RK4 integration with the Schiller–Naumann drag law (plus Newton cutoff for `Re_d > 1000`), exact segment–panel intersection, bisection for impingement limits (`s_lower`, `s_upper`), Fritsch–Carlson monotone interpolation (equivalent to `PchipInterpolator`) for `β(s)`, and the Langmuir–Blodgett analytical reference (`β₀`).
-- **Rough convection & 1D Messinger (`messinger.ts`)**: explicit convective coefficient `h_c(s)` (Frössling at stagnation, Makkonen laminar integral, roughness-triggered early transition when `Re_k ≥ 600` or `Re_s ≥ 5×10⁵`, and Kays–Crawford / Dipprey–Sabersky rough correlation). Chained energy balance with *runback* from the stagnation point for `n(s)`, density `ρ_ice(n)` (interpolated between `500` and `917 kg/m³`), accumulated thickness, and running-wet anti-icing heat flux `q_ips` (`T_s = +2 °C`).
+- **Rough convection & 1D Messinger (`messinger.ts`)**: explicit convective coefficient `h_c(s)` (Frössling at stagnation, Makkonen laminar integral, roughness-triggered early transition when `Re_k ≥ 600` or `Re_s ≥ 5×10⁵`, and Kays–Crawford / Dipprey–Sabersky rough correlation). Chained energy balance with *runback* from the stagnation point for `n(s)`, density `ρ_ice(n)` linearly interpolated between `ρ_rime` (**`macklin`** default in `v2.1`, or legacy **`fixed` = `500 kg/m³`** for Before/After comparison) and `917 kg/m³`, accumulated thickness, and running-wet anti-icing heat flux `q_ips` (`T_s = +2 °C`).
 - **Multi-step geometry cleanup (`geometryCleanup.ts`, `multistep.ts`)**: normalized-bisector extrusion, selective Jacobi Laplacian smoothing, `O(N²)` self-intersection clipping, and adaptive arc-length repaneling preserving the clean airfoil's `r_le_override`.
+
+## NASA TM-105743 Validation (`v2.1` Macklin vs `v2.0` Fixed)
+
+Switching default rime density from hardcoded `500 kg/m³` (`fixed`) to **Macklin (1962)** (`macklin`, default in `v2.1`) substantially reduces volume over-prediction against the 4-step NACA 0012 wind-tunnel shapes of **Shin & Bond (1992, NASA TM-105743 Fig. 8)**:
+
+| Case | Regime | `ρ_rime` (Macklin) | Area / exp (`v2.0` → `v2.1`) | Notes |
+|---|---|---|---|---|
+| `g_m15F` (`−15 °F`) | Pure Rime | `878 kg/m³` | `1.66× → 0.85×` | `x_min/c`: `−0.0499 → −0.0257` (vs `−0.0258` measured) |
+| `e_12F` (`+12 °F`) | Mixed | Macklin | `1.64× → 0.97×` | Nearly matches measured cross-sectional area |
+| `c_22F` (`+22 °F`) | Glaze | Macklin | `1.74× → 1.20×` | Improved moderate glaze silhouette |
+| `a_28F` (`+28 °F`) | Severe Glaze | Macklin | `0.72× → 0.62×` | Remaining gap stems from 2D beading / film / separation, not density |
 
 ## Assumptions & Domain of Validity
 
-- **Incompressible attached flow**: valid approximately for **`M ≤ 0.35`** and **`|α| ≤ 9°`**.
-- **Cloud envelope**: droplets within the classic Appendix C range (**`MVD ≤ 50 µm`**); splashing and large-droplet deformation (SLD) are not modeled.
-- ***Glaze* growth**: when thick horns develop, real downstream flow separation is not captured by the inviscid panel method; the interface displays an explicit warning whenever any validity threshold is exceeded.
+- **Incompressible attached flow**: valid approximately for **`M ≤ 0.35`** and **`|α| ≤ 6–8°`**.
+- **Cloud envelope**: droplets within the classic Appendix C range (**`MVD = 15–40 µm`**); splashing and large-droplet deformation (SLD) are not modeled.
+- ***Glaze* growth**: severe glaze remains **qualitative**—when thick horns develop, real beading, 2D liquid-film dynamics, and downstream flow separation are not captured by the inviscid panel method. The interface displays an explicit warning whenever any validity threshold is exceeded.
 
 ## Automated Verification
 
-The engine is validated via `npm test` (`tests/icing.test.ts`) against the **6 golden cases** in `web_contract/validation_cases.json` (`naca0012_rime_1step`, `naca0012_rime_4step`, `naca0012_glaze_4step`, `naca2412_aoa_4step`, `naca0012_mvd_small`, and `naca0012_no_icing`), achieving an exact match on `regime` and `clip_count` with all distributions and multi-step contours inside the tolerances specified in `PORTING_SPEC.md`.
+The engine is validated via `npm test` (`tests/icing.test.ts`) against the **6 golden cases** in `web_contract/validation_cases.json` (`schema_version: "1.1.0"`, default `rime_density_model: "macklin"`): `naca0012_rime_1step`, `naca0012_rime_4step`, `naca0012_glaze_4step`, `naca2412_aoa_4step`, `naca0012_mvd_small`, and `naca0012_no_icing`. Tests enforce an exact match on `regime` and `clip_count`, all distributions and multi-step contours within the tolerances of `PORTING_SPEC.md`, plus unit tests for `macklinRimeDensity`, the `'macklin'` vs `'fixed'` comparison, and invalid-model error handling.
