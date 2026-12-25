@@ -2,9 +2,9 @@ export const SITE = {
   name: 'Jorge Pérez Escudero',
   handle: 'Jpescudero',
   siteUrl: 'https://jpescudero.github.io',
-  title: 'Jorge Pérez Escudero — Aerospace Engineer at Airbus Spain',
-  headline: 'Aerospace Engineer at Airbus Spain',
-  shortBio: 'Aerospace Engineer at Airbus Spain. Fast, validated browser simulators for engineering order-of-magnitude estimates.',
+  title: 'Jorge Pérez Escudero — Aeronautical Engineer',
+  headline: 'Aeronautical Engineer',
+  shortBio: 'Aeronautical Engineer. Fast, validated browser simulators for engineering order-of-magnitude estimates.',
   location: 'Madrid, Spain',
   links: {
     github: 'https://github.com/Jpescudero',
