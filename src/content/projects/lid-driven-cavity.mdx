@@ -74,3 +74,13 @@ Toggling **Turbulent ($\nu_t$)** activates a zero-equation **Prandtl mixing-leng
 
 - **What improves physically:** In wall-bounded channel flow ($Re_m = 5600$), $\nu_t$ flattens the parabolic laminar profile ($U_{\max}/U_m = 1.50 \to 1.26$) and raises wall skin friction $C_f$ to match **Dean's (1978)** turbulent correlation ($C_f = 0.073\,Re_m^{-0.25}$). In high-$Re$ Backward-Facing Step flows ($Re = 5000$), enhanced shear-layer mixing shortens primary reattachment to $x_1 / h \approx 7.5$, consistent with experimental turbulent plateaus (**Driver & Seegmiller, 1985**; **Eaton & Johnston, 1981**), whereas pure 2D laminar bubbles grow unrealistically past $12 h$.
 - **Explicit physical boundaries:** Real transitional and turbulent flows in cavities ($Re \gtrsim 3200$) and steps ($Re \gtrsim 400$, **Armaly et al., 1983**) are inherently three-dimensional and unsteady. This 2D algebraic eddy-viscosity solver is designed for fast, transparent physical comparison of mean shear, profile flattening, and separation shortening—not compressible high-$Re$ external aerodynamics (which belong to RANS/LES suites such as OpenFOAM or SU2).
+
+---
+
+## Live Pyodide Step-Height & Free-Slip Extension (`fdm_flow`)
+
+Directly below the real-time TypeScript simulator, the **Pyodide Live Step-Height & Free-Slip Lab** mounts the **unmodified Python package** `fdm_flow` (`public/py/fdm_flow/`, pure NumPy 2.x + SciPy `splu` / `ndimage`) inside a lazy-loaded **Pyodide ≥ 0.27 Web Worker**:
+
+- **Variable step height ($h/H \in [0.15, 0.65]$):** Sweeps expansion ratio $\text{ER} = H/(H-h)$ in BFS and contraction ratio $\text{CR} = H/(H-h)$ in FFS with cell-face alignment at $n_y = 20$ ($\Delta y = 0.05$) or fine resolution $n_y = 40$.
+- **Free-slip top symmetry plane vs. no-slip ceiling:** Switching between `slip` ($v = 0$, $\partial u / \partial y = 0$, paired automatically with a compatible *half-Poiseuille* inlet $u(y) = 1.5\,U_{\text{mean}}\,\eta(2-\eta)$ representing half of a symmetric $2H$ channel) and `wall` (full Poiseuille inlet matching **Gartling, 1990** and **Erturk, 2008**) reveals how top-wall shear suppresses or feeds secondary bubbles and scales pressure drop $\Delta p$ and peak velocity $u_{\max} \approx 1.5\,\text{CR}$.
+- **Session trend tracking & caching:** Every computed `(geometry, Re, h/H, top_bc, quality)` configuration is cached in memory and accumulated onto the live comparison chart (`x₁/H` and `x₁/h` for BFS; `Δp`, `u_max`, and the theoretical `1.5 · CR` curve for FFS).
