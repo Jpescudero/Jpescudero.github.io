@@ -19,6 +19,7 @@ export interface FdmViewportOptions {
   showParticles: boolean;
   zoomFocus: boolean; // focused around step on BFS/FFS vs full channel length
   probeX: number | null; // physical x coordinate in [0, lx]
+  errorMessage?: string | null;
 }
 
 export interface FdmViewportTransform {
@@ -312,7 +313,8 @@ function renderScalarRaster(
     unitLabel = 'ν_eff / ν';
   }
 
-  const key = `${payload.kind}:${payload.regime}:${payload.reynolds}:${payload.steps}:${mode}:${isDark}:${xMin.toFixed(2)}:${xMax.toFixed(2)}`;
+  const hKey = (payload.bfsMetrics?.stepHeight ?? payload.ffsMetrics?.stepHeight ?? 0).toFixed(3);
+  const key = `${payload.kind}:${payload.regime}:${payload.topBc}:${hKey}:${payload.reynolds}:${payload.steps}:${payload.wallTimeMs.toFixed(1)}:${mode}:${isDark}:${xMin.toFixed(2)}:${xMax.toFixed(2)}`;
   const rW = payload.kind === 'cavity' ? 160 : 240;
   const rH = payload.kind === 'cavity' ? 160 : 96;
 
@@ -558,7 +560,7 @@ function drawStreamlines(
     if (psiMin < -2e-4) {
       drawPsiContourLevel(ctx, psi, solidMask, nx, ny, dx, dy, -1e-4, xMin, xMax, toPxX, toPxY);
     }
-    if (psiMax > qIn + 2e-4) {
+    if (payload.topBc !== 'slip' && psiMax > qIn + 2e-4) {
       drawPsiContourLevel(ctx, psi, solidMask, nx, ny, dx, dy, qIn + 1e-4, xMin, xMax, toPxX, toPxY);
     }
     ctx.setLineDash([]);
@@ -574,8 +576,8 @@ function drawStreamlines(
       }
     }
 
-    // Closed recirculation loops inside upper-wall bubble (psi > Q_in, e.g. BFS Re >= 400)
-    if (psiMax > qIn + 3e-4) {
+    // Closed recirculation loops inside upper-wall bubble (psi > Q_in, BFS no-slip wall Re >= 400)
+    if (payload.topBc !== 'slip' && psiMax > qIn + 3e-4) {
       ctx.strokeStyle = pal.cyan;
       ctx.lineWidth = 1.25;
       const excess = psiMax - qIn;
@@ -675,18 +677,20 @@ function respawnParticle(
     p.x = 0.03 + r1 * 0.94;
     p.y = 0.03 + r2 * 0.94;
   } else {
+    const hStep = payload.bfsMetrics?.stepHeight ?? payload.ffsMetrics?.stepHeight ?? 0.5;
     // 55% enter near left of visible window, 45% seeded across domain (including recirculation zones!)
     if (idx % 10 < 5) {
       p.x = xMin + r1 * 0.08 * (xMax - xMin);
-      const yLo = payload.kind === 'bfs' && p.x < 0.15 ? 0.52 : 0.04;
-      p.y = yLo + r2 * (0.96 - yLo);
+      const yLo = payload.kind === 'bfs' && p.x < 0.15 ? Math.min(0.92, hStep + 0.02) : 0.04;
+      p.y = yLo + r2 * Math.max(0.03, 0.96 - yLo);
     } else {
       p.x = xMin + r1 * (xMax - xMin);
       p.y = 0.03 + r2 * 0.94;
       const i = Math.min(payload.nx - 1, Math.floor(p.x / payload.dx));
       const j = Math.min(payload.ny - 1, Math.floor(p.y / payload.dy));
       if (payload.solidMask[j * payload.nx + i]) {
-        p.y = 0.53 + r2 * 0.44;
+        const yOpen = Math.min(0.94, hStep + 0.025);
+        p.y = yOpen + r2 * Math.max(0.03, 0.97 - yOpen);
       }
     }
   }
@@ -753,9 +757,17 @@ export function drawFdmViewport(
 
   if (!payload) {
     ctx.font = '500 11px "JetBrains Mono", monospace';
-    ctx.fillStyle = pal.textMuted;
     ctx.textAlign = 'center';
-    ctx.fillText('Solving 2D MAC Navier–Stokes…', width * 0.5, height * 0.5);
+    if (opts.errorMessage) {
+      ctx.fillStyle = pal.accent;
+      ctx.fillText('Web Worker / Solver Error', width * 0.5, height * 0.5 - 8);
+      ctx.font = '400 10px "JetBrains Mono", monospace';
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(opts.errorMessage.slice(0, 88), width * 0.5, height * 0.5 + 12);
+    } else {
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText('Solving 2D MAC Navier–Stokes…', width * 0.5, height * 0.5);
+    }
     return null;
   }
 
@@ -864,13 +876,15 @@ export function drawFdmViewport(
       pal.solidHatch,
       pal.solidStroke
     );
-    // Mini parabolic inlet velocity arrows on [hStep, 1.0]
+    // Mini inlet velocity arrows on [hStep, 1.0] (half-Poiseuille for slip, full parabola for wall)
+    const isSlip = payload.topBc === 'slip';
     ctx.strokeStyle = pal.cyan;
     ctx.lineWidth = 1.15;
-    for (let k = 1; k <= 4; k++) {
-      const f = k / 5;
-      const y = hStep + f * (1.0 - hStep);
-      const uRel = 4 * f * (1 - f);
+    const nArr = 4;
+    for (let k = 1; k <= nArr; k++) {
+      const f = k / (nArr + (isSlip ? 0.25 : 1));
+      const y = hStep + f * (payload.ly - hStep);
+      const uRel = isSlip ? f * (2 - f) : 4 * f * (1 - f);
       const py = toPxY(y);
       const len = 4 + 10 * uRel;
       ctx.beginPath();
@@ -925,13 +939,56 @@ export function drawFdmViewport(
     ctx.fillText('U_lid = 1 →', midX + 36, lidArrowY + 3);
   }
 
-  // Domain border
-  ctx.strokeStyle = pal.solidStroke;
-  ctx.lineWidth = 1.3;
-  ctx.strokeRect(plotX, plotY, plotW, plotH);
+  // Domain border (top border dashed cyan in free-slip mode on BFS/FFS)
+  if (payload.kind !== 'cavity') {
+    ctx.strokeStyle = pal.solidStroke;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(plotX, plotY);
+    ctx.lineTo(plotX, plotY + plotH);
+    ctx.lineTo(plotX + plotW, plotY + plotH);
+    ctx.lineTo(plotX + plotW, plotY);
+    ctx.stroke();
+
+    if (payload.topBc === 'slip') {
+      ctx.save();
+      ctx.strokeStyle = pal.cyan;
+      ctx.lineWidth = 1.85;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(plotX, plotY);
+      ctx.lineTo(plotX + plotW, plotY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '600 8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = pal.cyan;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('free-slip (v=0, ∂u/∂y=0)', plotX + 4, plotY - 5);
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = pal.solidStroke;
+      ctx.lineWidth = 1.45;
+      ctx.beginPath();
+      ctx.moveTo(plotX, plotY);
+      ctx.lineTo(plotX + plotW, plotY);
+      ctx.stroke();
+      ctx.font = '500 8.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = pal.textMuted;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('no-slip wall (u=v=0)', plotX + 4, plotY - 5);
+    }
+    ctx.textBaseline = 'alphabetic';
+  } else {
+    ctx.strokeStyle = pal.solidStroke;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(plotX, plotY, plotW, plotH);
+  }
 
   // 5. Physical Feature Annotations (Vortex Core / Reattachment Markers)
-  ctx.font = '600 9.5px "JetBrains Mono", monospace';
+  ctx.font = '600 9px "JetBrains Mono", monospace';
+  const pillBg = pal.isDark ? 'rgba(13, 19, 33, 0.84)' : 'rgba(247, 243, 230, 0.88)';
   if (payload.kind === 'cavity' && payload.cavityMetrics) {
     const v = payload.cavityMetrics.vortex;
     const vx = toPxX(v.x);
@@ -974,11 +1031,14 @@ export function drawFdmViewport(
       ctx.closePath();
       ctx.fill();
 
-      const tag = `x₁=${m.x1OverStep?.toFixed(2)}h`;
+      const tag =
+        m.x1OverStep !== null
+          ? `x₁/H=${m.x1OverH.toFixed(2)} (${m.x1OverStep.toFixed(1)}h)`
+          : `x₁/H=${m.x1OverH.toFixed(2)}`;
       const tw = ctx.measureText(tag).width;
       const lx = Math.min(plotX + plotW - tw * 0.5 - 6, Math.max(plotX + tw * 0.5 + 6, rx));
       const ly = ry - 13;
-      ctx.fillStyle = pal.isDark ? 'rgba(13, 19, 33, 0.82)' : 'rgba(247, 243, 230, 0.86)';
+      ctx.fillStyle = pillBg;
       ctx.fillRect(lx - tw * 0.5 - 4, ly - 7, tw + 8, 13);
       ctx.fillStyle = pal.accent;
       ctx.textAlign = 'center';
@@ -986,7 +1046,7 @@ export function drawFdmViewport(
       ctx.fillText(tag, lx, ly);
       ctx.textBaseline = 'alphabetic';
     }
-    if (m.x2OverH !== null && m.x3OverH !== null && m.x2OverH <= xMax) {
+    if (payload.topBc !== 'slip' && m.x2OverH !== null && m.x3OverH !== null && m.x2OverH <= xMax) {
       const x2Px = toPxX(Math.max(xMin, m.x2OverH));
       const x3Px = toPxX(Math.min(xMax, m.x3OverH));
       ctx.strokeStyle = pal.cyan;
@@ -1004,11 +1064,45 @@ export function drawFdmViewport(
       const xs = xStep - m.xSepUpstreamOverStep * hStep;
       if (xs >= xMin && xs <= xMax) {
         const px = toPxX(xs);
+        const py = plotY + plotH;
         ctx.fillStyle = pal.accent;
         ctx.beginPath();
-        ctx.arc(px, plotY + plotH, 3.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
         ctx.fill();
+
+        const lbl = `x_sep/h=${m.xSepUpstreamOverStep.toFixed(2)}`;
+        const tw = ctx.measureText(lbl).width;
+        const bx = Math.max(plotX + 4, Math.min(toPxX(xStep) - tw - 8, px - tw - 4));
+        ctx.fillStyle = pillBg;
+        ctx.fillRect(bx - 3, py - 19, tw + 6, 12);
+        ctx.fillStyle = pal.accent;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(lbl, bx, py - 8);
       }
+    }
+    if (m.yReattachStepOverStep !== null && xStep >= xMin && xStep <= xMax) {
+      const px = toPxX(xStep);
+      const py = toPxY(m.yReattachStepOverStep * hStep);
+      ctx.fillStyle = pal.ok;
+      ctx.beginPath();
+      ctx.moveTo(px, py - 4.2);
+      ctx.lineTo(px + 4.2, py);
+      ctx.lineTo(px, py + 4.2);
+      ctx.lineTo(px - 4.2, py);
+      ctx.closePath();
+      ctx.fill();
+
+      const lbl = `y_att/h=${m.yReattachStepOverStep.toFixed(2)}`;
+      const tw = ctx.measureText(lbl).width;
+      const bx = Math.min(plotX + plotW - tw - 6, px + 7);
+      const by = Math.min(plotY + plotH - 8, Math.max(toPxY(hStep) + 12, py));
+      ctx.fillStyle = pillBg;
+      ctx.fillRect(bx - 3, by - 6, tw + 6, 12);
+      ctx.fillStyle = pal.ok;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lbl, bx, by);
     }
     if (m.xReattachTopOverStep !== null) {
       const xr = xStep + m.xReattachTopOverStep * hStep;
@@ -1017,12 +1111,22 @@ export function drawFdmViewport(
         const py = toPxY(hStep);
         ctx.fillStyle = pal.cyan;
         ctx.beginPath();
-        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
         ctx.fill();
+
+        const lbl = `x_top/h=${m.xReattachTopOverStep.toFixed(2)}`;
+        const tw = ctx.measureText(lbl).width;
+        const bx = Math.min(plotX + plotW - tw - 6, px + 6);
+        const by = Math.max(plotY + 15, py - 8);
+        ctx.fillStyle = pillBg;
+        ctx.fillRect(bx - 3, by - 11, tw + 6, 12);
+        ctx.fillStyle = pal.cyan;
         ctx.textAlign = 'left';
-        ctx.fillText(`+${m.xReattachTopOverStep.toFixed(2)}h`, px + 5, py - 5);
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(lbl, bx, by);
       }
     }
+    ctx.textBaseline = 'alphabetic';
   }
 
   // 6. Synchronized Vertical Probe Line

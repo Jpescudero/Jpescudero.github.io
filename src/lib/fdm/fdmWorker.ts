@@ -17,12 +17,12 @@ import { interpolateStateToCase, solveFlow } from './solver.ts';
 import { makeOptimalTurbulentClosure } from './turbulence.ts';
 import type {
   AdvectionScheme,
-  CaseKind,
   CaseSpec,
   FdmDiagnosticsPayload,
   FlowRegime,
   FlowState,
   MACGrid,
+  TopBoundaryKind,
 } from './types.ts';
 
 export interface FdmSolveRequest {
@@ -32,6 +32,8 @@ export interface FdmSolveRequest {
   reynolds: number;
   regime: FlowRegime;
   mode: 'drag' | 'full';
+  stepHeight?: number;
+  topBc?: TopBoundaryKind;
   compareLaminar?: boolean;
 }
 
@@ -73,11 +75,22 @@ interface CachedSolution {
 const stateCache = new Map<string, CachedSolution>();
 const laminarDiagCache = new Map<string, FdmDiagnosticsPayload>();
 
+function makeWarmCacheKey(
+  kind: 'cavity' | 'bfs' | 'ffs',
+  topBc: TopBoundaryKind,
+  stepHeight: number
+): string {
+  if (kind === 'cavity') return 'cavity';
+  return `${kind}:${topBc}:${stepHeight.toFixed(3)}`;
+}
+
 function buildCaseAndConfig(
   kind: 'cavity' | 'bfs' | 'ffs',
   reynolds: number,
   regime: FlowRegime,
-  mode: 'drag' | 'full'
+  mode: 'drag' | 'full',
+  stepHeight = 0.5,
+  topBc: TopBoundaryKind = 'wall'
 ): {
   cs: CaseSpec;
   advection: AdvectionScheme;
@@ -85,6 +98,7 @@ function buildCaseAndConfig(
   dt?: number;
   tol: number;
   maxSteps: number;
+  warmKey: string;
 } {
   if (kind === 'cavity') {
     const nx = mode === 'drag' ? 40 : 64;
@@ -97,47 +111,73 @@ function buildCaseAndConfig(
       cfl: 0.72,
       tol: mode === 'drag' ? 2.5e-4 : 3.5e-5,
       maxSteps: mode === 'drag' ? 2200 : 7500,
+      warmKey: 'cavity',
     };
   }
 
+  const clampedH = Math.max(0.1, Math.min(0.75, stepHeight));
+
   if (kind === 'bfs') {
-    // Fixed L = 30.0 on full mesh resolves both Erturk Re=100..800 and Gartling Re=800 upper bubble
-    const nx = mode === 'drag' ? 144 : 240;
-    const ny = mode === 'drag' ? 24 : 40;
+    // ny = 20 (dy = 0.05) in drag and ny = 40 (dy = 0.025) in full align every 0.05 h/H step exactly to MAC cell faces!
+    const nx = mode === 'drag' ? 120 : 240;
+    const ny = mode === 'drag' ? 20 : 40;
     const cs = makeBackwardFacingStepCase(reynolds, {
       nx,
       ny,
+      stepHeight: clampedH,
       downstreamLength: 30.0,
+      topBc,
     });
+    const hActual = cs.metadata.stepHeight ?? clampedH;
+    const longBubble = topBc === 'slip' && hActual >= 0.55;
     return {
       cs,
       advection: 'quick',
-      dt: mode === 'drag' ? 0.048 : 0.032,
-      tol: mode === 'drag' ? 4e-4 : reynolds >= 650 && regime === 'laminar' ? 1.5e-4 : 5e-5,
-      maxSteps: mode === 'drag' ? 2000 : 7500,
+      dt: mode === 'drag' ? 0.055 : 0.032,
+      tol:
+        mode === 'drag'
+          ? 4e-4
+          : reynolds >= 650 && regime === 'laminar'
+            ? 1.5e-4
+            : 4e-5,
+      maxSteps: mode === 'drag' ? 2200 : longBubble ? 11000 : 8500,
+      warmKey: makeWarmCacheKey('bfs', topBc, hActual),
     };
   }
 
-  // FFS (CR = 2.0, L_up = 6, L_down = 14)
-  const nx = mode === 'drag' ? 120 : 200;
-  const ny = mode === 'drag' ? 24 : 40;
+  // FFS (L_up = 6, L_down = 14, variable CR = H / (H - h)): scale dt inversely with CR (u_peak ~ 1.5 * CR * U_mean)
+  const nx = mode === 'drag' ? 100 : 200;
+  const ny = mode === 'drag' ? 20 : 40;
   const cs = makeForwardFacingStepCase(reynolds, {
     nx,
     ny,
+    stepHeight: clampedH,
     upstreamLength: 6.0,
     downstreamLength: 14.0,
+    topBc,
   });
+  const hActual = cs.metadata.stepHeight ?? clampedH;
+  const cr = cs.metadata.contractionRatio ?? 1.0 / (1.0 - hActual);
+  const dtBase = mode === 'drag' ? 0.02 : 0.011;
+  const dtCap = mode === 'drag' ? 0.028 : 0.016;
+  const dtScaled = Math.min(dtCap, dtBase * (2.0 / cr));
+
   return {
     cs,
     advection: 'quick',
-    dt: mode === 'drag' ? 0.018 : 0.011,
-    tol: mode === 'drag' ? 4e-4 : 5e-5,
-    maxSteps: mode === 'drag' ? 1800 : 6500,
+    dt: dtScaled,
+    tol: mode === 'drag' ? 4e-4 : 4e-5,
+    maxSteps: mode === 'drag' ? 2000 : cr >= 2.4 ? 8500 : 6500,
+    warmKey: makeWarmCacheKey('ffs', topBc, hActual),
   };
 }
 
-function getWarmInitialState(kind: CaseKind, targetGrid: MACGrid, targetRe: number): FlowState | null {
-  const prev = stateCache.get(kind);
+function getWarmInitialState(
+  warmKey: string,
+  targetGrid: MACGrid,
+  targetRe: number
+): FlowState | null {
+  const prev = stateCache.get(warmKey);
   if (!prev) return null;
   // Use warm start when Reynolds jump is within a reasonable factor (avoids slow un-spinning on huge jumps like 8000 -> 100)
   const ratio = Math.max(targetRe / prev.reynolds, prev.reynolds / targetRe);
@@ -162,16 +202,21 @@ ctx.onmessage = (event: MessageEvent<FdmWorkerRequest>) => {
     if (isCancelled()) return;
 
     try {
-      const { cs, advection, cfl, dt, tol, maxSteps } = buildCaseAndConfig(
+      const reqStepH = msg.stepHeight ?? 0.5;
+      const reqTopBc: TopBoundaryKind = msg.topBc ?? 'wall';
+      const { cs, advection, cfl, dt, tol, maxSteps, warmKey } = buildCaseAndConfig(
         msg.kind,
         msg.reynolds,
         msg.regime,
-        msg.mode
+        msg.mode,
+        reqStepH,
+        reqTopBc
       );
 
-      const turb = msg.regime === 'turbulent' ? makeOptimalTurbulentClosure(msg.kind) : null;
+      const turb =
+        msg.regime === 'turbulent' ? makeOptimalTurbulentClosure(msg.kind, reqTopBc) : null;
       const closureLabel = turb ? turb.label : 'Laminar (Exact Navier–Stokes)';
-      const warmState = getWarmInitialState(msg.kind, cs.grid, msg.reynolds);
+      const warmState = getWarmInitialState(warmKey, cs.grid, msg.reynolds);
 
       const res = solveFlow(
         cs,
@@ -218,8 +263,12 @@ ctx.onmessage = (event: MessageEvent<FdmWorkerRequest>) => {
 
       if (isCancelled()) return;
 
-      // Save warm-start state
-      stateCache.set(msg.kind, {
+      // Save warm-start state keyed by geometry + topBc + snapped stepHeight
+      if (stateCache.size >= 36 && !stateCache.has(warmKey)) {
+        const oldestKey = stateCache.keys().next().value;
+        if (oldestKey !== undefined) stateCache.delete(oldestKey);
+      }
+      stateCache.set(warmKey, {
         grid: cs.grid,
         reynolds: msg.reynolds,
         regime: msg.regime,
@@ -233,9 +282,9 @@ ctx.onmessage = (event: MessageEvent<FdmWorkerRequest>) => {
       });
 
       const payload = buildDiagnosticsPayload(res, msg.regime, closureLabel, msg.mode === 'drag');
-      const lamKey = `${msg.kind}:${Math.round(msg.reynolds)}:${cs.grid.nx}x${cs.grid.ny}`;
+      const lamKey = `${warmKey}:${Math.round(msg.reynolds)}:${cs.grid.nx}x${cs.grid.ny}`;
       if (msg.regime === 'laminar' && msg.mode === 'full') {
-        if (laminarDiagCache.size > 12) laminarDiagCache.clear();
+        if (laminarDiagCache.size > 16) laminarDiagCache.clear();
         laminarDiagCache.set(lamKey, payload);
       }
 
@@ -252,13 +301,20 @@ ctx.onmessage = (event: MessageEvent<FdmWorkerRequest>) => {
         if (cachedLam) {
           laminarComparison = cachedLam;
         } else if (!isCancelled()) {
-          const lamCfg = buildCaseAndConfig(msg.kind, msg.reynolds, 'laminar', 'full');
+          const lamCfg = buildCaseAndConfig(
+            msg.kind,
+            msg.reynolds,
+            'laminar',
+            'full',
+            reqStepH,
+            reqTopBc
+          );
           const lamRes = solveFlow(lamCfg.cs, {
             advection: lamCfg.advection,
             cfl: lamCfg.cfl,
             dt: lamCfg.dt,
             tol: Math.max(lamCfg.tol, 1e-4),
-            maxSteps: 4500,
+            maxSteps: 5000,
             useCoarseInit: true,
             eddyViscosity: null,
             onProgress: () => !isCancelled(),

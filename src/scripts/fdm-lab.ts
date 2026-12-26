@@ -1,21 +1,28 @@
 /**
- * Interactive Controller for the Live 2D Internal & Separated Flows Lab
- * (Lid-Driven Cavity · Backward-Facing Step · Forward-Facing Step).
+ * Interactive Controller for the Unified 100% Native TypeScript 2D MAC Flow Lab
+ * (Lid-Driven Cavity · Backward-Facing Step · Forward-Facing Step, with variable
+ * step height `h/H in [0.15, 0.65]`, `free-slip` vs `no-slip` top BC, and live
+ * accumulated `Step Sweep` trends).
  *
- * Execution strategy:
+ * Execution & resilience strategy:
  *   - Slider drag (`input`, ~28 ms debounce): dispatches fast warm-started `mode: 'drag'`
- *     solve to the dedicated Web Worker (`fdmWorker.ts`) with latest-wins cancellation.
- *   - Slider release (`change`), geometry/regime switch, or preset click: dispatches
- *     benchmark-resolution `mode: 'full'` solve with live progressive `progress` frames
- *     every ~65 ms and optional Laminar reference overlay when Turbulent is active.
+ *     solve (`ny = 20` on steps for exact 0.05 `h/H` cell-face alignment) to `fdmWorker.ts`.
+ *   - Slider release (`change`), geometry/top-BC/regime switch, or preset click:
+ *     serves instantly from in-memory `fullPayloadCache` if previously solved, or dispatches
+ *     benchmark-resolution `mode: 'full'` (`ny = 40`) with progressive streaming frames.
+ *   - Defensive worker lifecycle (`try/catch`, `worker.onerror`, `worker.onmessageerror`,
+ *     startup watchdog + one-click `Retry Solver`) guarantees the UI never stalls in `INIT…`.
  */
 
 import {
   CASE_CONFIGS,
   FDM_PRESETS,
   evaluateDomainValidity,
+  formatCaseGeometryNote,
   type FdmDiagnosticsPayload,
+  type FdmStepSweepPoint,
   type FlowRegime,
+  type TopBoundaryKind,
 } from '@/lib/fdm';
 import type { FdmWorkerRequest, FdmWorkerResponse } from '@/lib/fdm/fdmWorker.ts';
 import { drawFdmChart, type FdmChartTab, type FdmChartTransform } from './fdm-charts.ts';
@@ -28,6 +35,73 @@ import {
 } from './fdm-viewport.ts';
 
 type ActiveCaseKind = 'cavity' | 'bfs' | 'ffs';
+
+const DEFAULT_SWEEP_HEIGHTS = [0.2, 0.3, 0.4, 0.5, 0.6] as const;
+
+function snapStepHeight(val: number): number {
+  const clamped = Math.max(0.15, Math.min(0.65, val));
+  return Math.round(clamped * 20) / 20;
+}
+
+function makeFullCacheKey(
+  kind: ActiveCaseKind,
+  regime: FlowRegime,
+  reynolds: number,
+  topBc: TopBoundaryKind,
+  stepHeight: number
+): string {
+  if (kind === 'cavity') {
+    return `cavity|${regime}|${Math.round(reynolds)}`;
+  }
+  return `${kind}|${regime}|${Math.round(reynolds)}|${topBc}|${stepHeight.toFixed(2)}`;
+}
+
+function extractSweepPoint(
+  cacheKey: string,
+  pl: FdmDiagnosticsPayload,
+  topBc: TopBoundaryKind,
+  requestedH: number
+): FdmStepSweepPoint | null {
+  if (pl.kind === 'bfs' && pl.bfsMetrics) {
+    const m = pl.bfsMetrics;
+    return {
+      cacheKey,
+      kind: 'bfs',
+      reynolds: Math.round(pl.reynolds),
+      regime: pl.regime,
+      topBc,
+      stepHeight: m.stepHeight,
+      ratio: m.expansionRatio,
+      x1OverH: m.x1OverH,
+      x1OverStep: m.x1OverStep,
+      pressureDrop: m.pressureDrop,
+      uMax: m.uMax,
+      xSepUpstreamOverStep: null,
+      yReattachStepOverStep: null,
+      xReattachTopOverStep: null,
+    };
+  }
+  if (pl.kind === 'ffs' && pl.ffsMetrics) {
+    const m = pl.ffsMetrics;
+    return {
+      cacheKey,
+      kind: 'ffs',
+      reynolds: Math.round(pl.reynolds),
+      regime: pl.regime,
+      topBc,
+      stepHeight: m.stepHeight || requestedH,
+      ratio: m.contractionRatio,
+      x1OverH: null,
+      x1OverStep: null,
+      pressureDrop: m.pressureDrop,
+      uMax: m.uMax,
+      xSepUpstreamOverStep: m.xSepUpstreamOverStep,
+      yReattachStepOverStep: m.yReattachStepOverStep,
+      xReattachTopOverStep: m.xReattachTopOverStep,
+    };
+  }
+  return null;
+}
 
 function initFdmLab() {
   const root = document.getElementById('fdm-sim-root');
@@ -42,6 +116,8 @@ function initFdmLab() {
   let kind: ActiveCaseKind = 'bfs';
   let regime: FlowRegime = 'laminar';
   let reynolds = 400;
+  let stepHeight = 0.5;
+  let topBc: TopBoundaryKind = 'wall';
   let compareLaminar = true;
 
   let fieldMode: ScalarFieldMode = 'speed';
@@ -61,23 +137,47 @@ function initFdmLab() {
   let chXf: FdmChartTransform | null = null;
   const particles = createParticlePool(135);
 
+  // In-Memory Full Solve & Step-Sweep Caches
+  const fullPayloadCache = new Map<
+    string,
+    { payload: FdmDiagnosticsPayload; laminarComparison: FdmDiagnosticsPayload | null }
+  >();
+  const sweepPointCache = new Map<string, FdmStepSweepPoint>();
+  let sweepRunning = false;
+  let sweepQueue: number[] = [];
+
   // Worker & Job Management
+  let worker: Worker | null = null;
+  let workerErrorMsg: string | null = null;
   let nextJobId = 1;
   let activeJobId = 0;
   let dragTimer: number | null = null;
-
-  const worker = new Worker(new URL('../lib/fdm/fdmWorker.ts', import.meta.url), {
-    type: 'module',
-  });
+  let watchdogTimer: number | null = null;
 
   // UI Element References
   const statusBadge = document.getElementById('fdm-status-badge')!;
   const regimeBadge = document.getElementById('fdm-regime-badge')!;
+  const errorBar = document.getElementById('fdm-error-bar')!;
+  const errorText = document.getElementById('fdm-error-text')!;
+  const btnRetry = document.getElementById('fdm-btn-retry') as HTMLButtonElement;
+
   const timingEl = document.getElementById('fdm-timing-readout')!;
   const probeReadout = document.getElementById('fdm-probe-readout')!;
   const validityDot = document.getElementById('fdm-validity-dot')!;
   const validityText = document.getElementById('fdm-validity-text')!;
+  const stepPhysicsBar = document.getElementById('fdm-step-physics-bar')!;
   const geomNoteEl = document.getElementById('fdm-geom-note')!;
+
+  const stepControlsWrap = document.getElementById('fdm-step-controls')!;
+  const stepHSlider = document.getElementById('fdm-step-h-slider') as HTMLInputElement;
+  const stepHValEl = document.getElementById('fdm-step-h-val')!;
+  const stepRatioValEl = document.getElementById('fdm-step-ratio-val')!;
+  const topBcNoteEl = document.getElementById('fdm-topbc-note')!;
+
+  const tabSweepBtn = document.getElementById('fdm-tab-sweep') as HTMLButtonElement;
+  const sweepCountEl = document.getElementById('fdm-sweep-count')!;
+  const btnRunSweep = document.getElementById('fdm-btn-run-sweep') as HTMLButtonElement;
+  const btnClearSweep = document.getElementById('fdm-btn-clear-sweep') as HTMLButtonElement;
 
   const kpiLabels = [
     document.getElementById('fdm-kpi-label-1')!,
@@ -125,6 +225,35 @@ function initFdmLab() {
     btn.classList.toggle('text-[var(--fg-muted)]', !active);
   };
 
+  function clearWatchdog() {
+    if (watchdogTimer !== null) {
+      window.clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
+  }
+
+  function showErrorState(badgeLabel: string, message: string, destroyWorker = false) {
+    clearWatchdog();
+    stopSweep();
+    workerErrorMsg = message;
+    statusBadge.textContent = badgeLabel;
+    errorText.textContent = message;
+    errorBar.classList.remove('hidden');
+    errorBar.classList.add('flex');
+    if (destroyWorker && worker) {
+      worker.terminate();
+      worker = null;
+    }
+    redrawBothCanvases();
+  }
+
+  function clearErrorState() {
+    workerErrorMsg = null;
+    errorBar.classList.add('hidden');
+    errorBar.classList.remove('flex');
+    errorText.textContent = '';
+  }
+
   function getActiveReBounds(): [number, number] {
     const cfg = CASE_CONFIGS[kind];
     return regime === 'laminar'
@@ -132,10 +261,26 @@ function initFdmLab() {
       : [cfg.turbulentMinRe, cfg.turbulentMaxRe];
   }
 
-  function defaultProbeForKind(k: ActiveCaseKind, _lxVal?: number): number {
+  function defaultProbeForKind(k: ActiveCaseKind): number {
     if (k === 'cavity') return 0.5;
     if (k === 'bfs') return 2.5;
     return 6.4;
+  }
+
+  function getCurrentSweepGroupPoints(): FdmStepSweepPoint[] {
+    if (kind === 'cavity') return [];
+    const out: FdmStepSweepPoint[] = [];
+    for (const pt of sweepPointCache.values()) {
+      if (
+        pt.kind === kind &&
+        pt.regime === regime &&
+        pt.reynolds === Math.round(reynolds) &&
+        pt.topBc === topBc
+      ) {
+        out.push(pt);
+      }
+    }
+    return out;
   }
 
   function rebuildReSliderAndMarks() {
@@ -154,7 +299,6 @@ function initFdmLab() {
 
     reMinLabel.textContent = `Re ${minRe}`;
     reMaxLabel.textContent = `Re ${maxRe.toLocaleString('en-US')}`;
-    geomNoteEl.textContent = cfg.geometryNote;
 
     const marks = regime === 'laminar' ? cfg.benchmarkMarksLaminar : cfg.benchmarkMarksTurbulent;
     reMarksRow.innerHTML = '';
@@ -167,6 +311,7 @@ function initFdmLab() {
         : 'border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 font-mono text-[9.5px] text-[var(--fg-muted)] hover:border-[var(--border-strong)] hover:text-[var(--fg)] transition cursor-pointer';
       b.textContent = `Re ${m}`;
       b.addEventListener('click', () => {
+        stopSweep();
         reynolds = m;
         activePresetId = null;
         rebuildReSliderAndMarks();
@@ -183,7 +328,7 @@ function initFdmLab() {
     probeSlider.min = '0';
     probeSlider.max = lx.toFixed(2);
     probeSlider.step = (lx / 200).toFixed(4);
-    const px = probeX ?? defaultProbeForKind(kind, lx);
+    const px = probeX ?? defaultProbeForKind(kind);
     probeSlider.value = px.toFixed(3);
 
     const rel = px - xStep;
@@ -198,10 +343,46 @@ function initFdmLab() {
   }
 
   function syncButtonsUI() {
+    const isStep = kind === 'bfs' || kind === 'ffs';
+    if (!isStep && chartTab === 'sweep') {
+      chartTab = 'cf';
+    }
+
+    geomNoteEl.textContent = formatCaseGeometryNote(kind, stepHeight, topBc);
+    stepControlsWrap.classList.toggle('hidden', !isStep);
+    stepPhysicsBar.classList.toggle('hidden', !isStep);
+    tabSweepBtn.classList.toggle('hidden', !isStep);
+
+    if (isStep) {
+      const ratio = 1.0 / (1.0 - stepHeight);
+      const ratioSym = kind === 'bfs' ? 'ER' : 'CR';
+      stepHSlider.value = stepHeight.toFixed(2);
+      stepHValEl.textContent = `h/H = ${stepHeight.toFixed(2)}`;
+      stepRatioValEl.textContent = `${ratioSym} = H/(H−h) = ${ratio.toFixed(2)}`;
+      topBcNoteEl.textContent =
+        topBc === 'slip'
+          ? 'v = 0, ∂u/∂y = 0 · half-Poiseuille inlet'
+          : 'u = v = 0 · full Poiseuille inlet';
+    }
+
     root!.querySelectorAll<HTMLButtonElement>('[data-fdm-case]').forEach((btn) => {
       const active = btn.dataset.fdmCase === kind;
       setToggleAppearance(btn, active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    root!.querySelectorAll<HTMLButtonElement>('[data-fdm-topbc]').forEach((btn) => {
+      const active = btn.dataset.fdmTopbc === topBc;
+      setToggleAppearance(btn, active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    root!.querySelectorAll<HTMLButtonElement>('[data-fdm-h-mark]').forEach((btn) => {
+      const hMark = Number(btn.dataset.fdmHMark);
+      const active = Math.abs(hMark - stepHeight) < 0.005;
+      btn.classList.toggle('font-semibold', active);
+      btn.classList.toggle('text-[#c85a2b]', active);
+      btn.classList.toggle('dark:text-[#e88d55]', active);
     });
 
     root!.querySelectorAll<HTMLButtonElement>('[data-fdm-regime]').forEach((btn) => {
@@ -235,7 +416,9 @@ function initFdmLab() {
     btnZoom.textContent = zoomFocus ? (kind === 'bfs' ? 'Full 30H' : 'Full 20H') : 'Step Focus';
     setToggleAppearance(btnZoom, !zoomFocus);
 
-    const showUpperBtn = (chartTab === 'cf' || chartTab === 'cp') && kind !== 'cavity';
+    const showUpperBtn =
+      isStep &&
+      ((chartTab === 'cf' && topBc !== 'slip') || chartTab === 'cp');
     btnUpperWall.classList.toggle('hidden', !showUpperBtn);
     setToggleAppearance(btnUpperWall, showUpperWall);
 
@@ -244,16 +427,35 @@ function initFdmLab() {
     btnCavAxis.textContent = cavityValAxis === 'u' ? 'Show v(x)' : 'Show u(y)';
     setToggleAppearance(btnCavAxis, cavityValAxis === 'v');
 
-    btnCompare.classList.toggle('hidden', regime !== 'turbulent');
+    const showCompareBtn = regime === 'turbulent' && chartTab !== 'sweep';
+    btnCompare.classList.toggle('hidden', !showCompareBtn);
     setToggleAppearance(btnCompare, compareLaminar);
 
-    regimeBadge.textContent = regime === 'laminar' ? 'LAMINAR 2D' : 'TURBULENT (ν_t)';
+    const onSweepTab = isStep && chartTab === 'sweep';
+    const ptsCount = getCurrentSweepGroupPoints().length;
+    sweepCountEl.textContent = `${ptsCount} pt${ptsCount === 1 ? '' : 's'}`;
+    sweepCountEl.classList.toggle('hidden', !onSweepTab);
+    btnRunSweep.classList.toggle('hidden', !isStep);
+    btnRunSweep.textContent = sweepRunning
+      ? `Stop (${sweepQueue.length + 1} left)`
+      : 'Run Sweep 0.20–0.60';
+    btnClearSweep.classList.toggle('hidden', !onSweepTab || ptsCount === 0);
+    probeReadout.classList.toggle('hidden', onSweepTab);
+
+    regimeBadge.textContent =
+      isStep && topBc === 'slip'
+        ? regime === 'laminar'
+          ? 'LAMINAR · FREE-SLIP'
+          : 'TURB (ν_t) · FREE-SLIP'
+        : regime === 'laminar'
+          ? 'LAMINAR 2D'
+          : 'TURBULENT (ν_t)';
     regimeBadge.className =
       regime === 'laminar'
         ? 'border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#3e5c76] dark:text-[#748cab]'
         : 'border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[#c85a2b] dark:text-[#e88d55]';
 
-    const val = evaluateDomainValidity(kind, regime, reynolds);
+    const val = evaluateDomainValidity(kind, regime, reynolds, stepHeight, topBc);
     validityDot.className =
       val.level === 'ok'
         ? 'h-2 w-2 shrink-0 bg-[#65c18c]'
@@ -261,14 +463,16 @@ function initFdmLab() {
     validityText.textContent = val.message;
   }
 
-  function updateTelemetryKPIs() {
+  function updateTelemetryKPIs(isCachedHit = false) {
     if (!payload) return;
 
     diagMeshEl.textContent = `${payload.nx} × ${payload.ny}`;
     diagStepsEl.textContent = `${payload.steps}`;
     diagResEl.textContent = payload.residualLinf.toExponential(1);
     diagDivEl.textContent = payload.maxDiv.toExponential(1);
-    timingEl.textContent = `${Math.round(payload.wallTimeMs)} ms · ${payload.nx}×${payload.ny}`;
+    timingEl.textContent = isCachedHit
+      ? `0 ms (cached · ${payload.nx}×${payload.ny})`
+      : `${Math.round(payload.wallTimeMs)} ms · ${payload.nx}×${payload.ny}`;
 
     if (payload.kind === 'cavity' && payload.cavityMetrics) {
       const m = payload.cavityMetrics;
@@ -299,50 +503,64 @@ function initFdmLab() {
       kpiLabels[0].textContent = 'Primary Bubble x₁ / h';
       kpiVals[0].textContent = m.x1OverStep !== null ? `${m.x1OverStep.toFixed(2)} h` : '—';
 
-      kpiLabels[1].textContent = payload.regime === 'laminar' ? 'Erturk (2008) Ref' : 'Turb. Exp. Ref';
-      kpiVals[1].textContent =
-        payload.regime === 'laminar'
-          ? m.erturkRef !== null
-            ? `${m.erturkRef.toFixed(2)} h`
-            : 'Re > 800'
-          : '6.2 – 7.5 h';
+      if (payload.regime === 'laminar' && m.erturkRef !== null) {
+        kpiLabels[1].textContent = 'Erturk (2008) Ref';
+        kpiVals[1].textContent = `${m.erturkRef.toFixed(2)} h`;
+      } else {
+        kpiLabels[1].textContent = 'Reattachment x₁ / H';
+        kpiVals[1].textContent = m.x1OverH !== null ? `${m.x1OverH.toFixed(2)} H` : '—';
+      }
 
       kpiLabels[2].textContent = 'Upper Bubble [x₂, x₃]/H';
       kpiVals[2].textContent =
-        m.x2OverH !== null && m.x3OverH !== null
-          ? `[${m.x2OverH.toFixed(2)}, ${m.x3OverH.toFixed(2)}]`
-          : 'Attached';
+        payload.topBc === 'slip'
+          ? 'None (free-slip)'
+          : m.x2OverH !== null && m.x3OverH !== null
+            ? `[${m.x2OverH.toFixed(2)}, ${m.x3OverH.toFixed(2)}]`
+            : 'Attached';
 
       kpiLabels[3].textContent = 'Mass Conservation Err';
       kpiVals[3].textContent = `${(m.massErrorRel * 100).toExponential(1)}%`;
 
-      kpiLabels[4].textContent = 'Outlet Poiseuille RMSE';
+      kpiLabels[4].textContent =
+        payload.topBc === 'slip' ? 'Outlet Half-Pois RMSE' : 'Outlet Poiseuille RMSE';
       kpiVals[4].textContent = m.outletPoiseuilleRmse.toFixed(4);
 
-      kpiLabels[5].textContent = 'Viscosity max(ν_eff/ν)';
-      kpiVals[5].textContent = `${payload.nuRatioMax.toFixed(2)}×`;
+      if (payload.regime === 'turbulent') {
+        kpiLabels[5].textContent = 'Viscosity max(ν_eff/ν)';
+        kpiVals[5].textContent = `${payload.nuRatioMax.toFixed(2)}×`;
+      } else {
+        kpiLabels[5].textContent = 'Pressure Drop Δp';
+        kpiVals[5].textContent = m.pressureDrop.toFixed(3);
+      }
     } else if (payload.kind === 'ffs' && payload.ffsMetrics) {
       const m = payload.ffsMetrics;
       kpiLabels[0].textContent = 'Upstream Sep. x_sep / h';
       kpiVals[0].textContent =
-        m.xSepUpstreamOverStep !== null ? `${m.xSepUpstreamOverStep.toFixed(2)} h` : '—';
+        m.xSepUpstreamOverStep !== null ? `${m.xSepUpstreamOverStep.toFixed(2)} h` : 'None (low h)';
 
-      kpiLabels[1].textContent = 'Step-Face Reatt. y / h';
+      kpiLabels[1].textContent = 'Step-Top Bubble x_top / h';
       kpiVals[1].textContent =
-        m.yReattachStepOverStep !== null ? `${m.yReattachStepOverStep.toFixed(2)} h` : '—';
-
-      kpiLabels[2].textContent = 'Step-Top Bubble x_top / h';
-      kpiVals[2].textContent =
         m.xReattachTopOverStep !== null ? `${m.xReattachTopOverStep.toFixed(2)} h` : 'Attached';
+
+      kpiLabels[2].textContent = 'Δp · Peak u_max';
+      kpiVals[2].textContent = `${m.pressureDrop.toFixed(2)} · ${m.uMax.toFixed(2)}`;
 
       kpiLabels[3].textContent = 'Mass Conservation Err';
       kpiVals[3].textContent = `${(m.massErrorRel * 100).toExponential(1)}%`;
 
-      kpiLabels[4].textContent = 'Outlet Poiseuille RMSE';
+      kpiLabels[4].textContent =
+        payload.topBc === 'slip' ? 'Outlet Half-Pois RMSE' : 'Outlet Poiseuille RMSE';
       kpiVals[4].textContent = m.outletPoiseuilleRmse.toFixed(4);
 
-      kpiLabels[5].textContent = 'Viscosity max(ν_eff/ν)';
-      kpiVals[5].textContent = `${payload.nuRatioMax.toFixed(2)}×`;
+      kpiLabels[5].textContent =
+        payload.regime === 'turbulent' ? 'Viscosity max(ν_eff/ν)' : 'Step-Face Reatt. y / h';
+      kpiVals[5].textContent =
+        payload.regime === 'turbulent'
+          ? `${payload.nuRatioMax.toFixed(2)}×`
+          : m.yReattachStepOverStep !== null
+            ? `${m.yReattachStepOverStep.toFixed(2)} h`
+            : '—';
     }
   }
 
@@ -353,7 +571,12 @@ function initFdmLab() {
       showParticles,
       zoomFocus,
       probeX,
+      errorMessage: workerErrorMsg,
     });
+    const sweepPts = getCurrentSweepGroupPoints();
+    const activeKey = makeFullCacheKey(kind, regime, reynolds, topBc, stepHeight);
+    const bcLabel = topBc === 'slip' ? 'free-slip' : 'no-slip';
+    const ctxLbl = `${sweepPts.length} pt${sweepPts.length === 1 ? '' : 's'} · Re=${Math.round(reynolds)} · ${bcLabel} · ${regime}`;
     chXf = drawFdmChart(chCanvas!, payload, {
       tab: chartTab,
       showUpperWall,
@@ -361,12 +584,146 @@ function initFdmLab() {
       zoomFocus,
       probeX,
       laminarComparison: regime === 'turbulent' && compareLaminar ? laminarComparison : null,
+      sweepPoints: sweepPts,
+      activeSweepKey: activeKey,
+      sweepContextLabel: ctxLbl,
     });
   }
 
-  function dispatchSolve(mode: 'drag' | 'full') {
+  function ensureWorker(): Worker | null {
+    if (worker) return worker;
+    try {
+      const w = new Worker(new URL('../lib/fdm/fdmWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+
+      w.onmessage = (ev: MessageEvent<FdmWorkerResponse>) => {
+        const msg = ev.data;
+        if (!msg || msg.id < activeJobId) return;
+
+        clearWatchdog();
+
+        if (msg.type === 'error') {
+          showErrorState('SOLVER ERROR', `Solver failure: ${msg.message}`, false);
+          return;
+        }
+
+        clearErrorState();
+        payload = msg.payload;
+        if (probeX === null || probeX > payload.lx) {
+          probeX = defaultProbeForKind(kind);
+        }
+
+        if (msg.type === 'progress') {
+          statusBadge.textContent =
+            msg.payload.steps === 0 ? 'COARSE INIT' : `STEP ${msg.payload.steps}`;
+        } else if (msg.type === 'done') {
+          laminarComparison = msg.laminarComparison ?? null;
+          statusBadge.textContent = msg.payload.isPreview
+            ? 'LIVE DRAG'
+            : msg.payload.converged
+              ? 'CONVERGED'
+              : 'SETTLED';
+
+          if (!msg.payload.isPreview) {
+            const cKey = makeFullCacheKey(
+              msg.payload.kind as ActiveCaseKind,
+              msg.payload.regime,
+              msg.payload.reynolds,
+              msg.payload.topBc,
+              stepHeight
+            );
+            if (fullPayloadCache.size >= 60 && !fullPayloadCache.has(cKey)) {
+              const oldest = fullPayloadCache.keys().next().value;
+              if (oldest !== undefined) fullPayloadCache.delete(oldest);
+            }
+            fullPayloadCache.set(cKey, {
+              payload: msg.payload,
+              laminarComparison: msg.laminarComparison ?? null,
+            });
+            const pt = extractSweepPoint(cKey, msg.payload, msg.payload.topBc, stepHeight);
+            if (pt) {
+              sweepPointCache.set(cKey, pt);
+            }
+          }
+        }
+
+        syncProbeUI();
+        syncButtonsUI();
+        updateTelemetryKPIs(false);
+        redrawBothCanvases();
+
+        if (msg.type === 'done' && !msg.payload.isPreview && sweepRunning) {
+          window.setTimeout(() => drainSweepQueue(), 18);
+        }
+      };
+
+      w.onerror = (ev: ErrorEvent) => {
+        ev.preventDefault();
+        const detail = ev.message
+          ? `${ev.message}`
+          : 'Failed to load or execute the FDM Web Worker module (check server connection and retry).';
+        showErrorState('WORKER ERROR', detail, true);
+      };
+
+      w.onmessageerror = () => {
+        showErrorState(
+          'WORKER ERROR',
+          'Failed to deserialize message from FDM Web Worker.',
+          true
+        );
+      };
+
+      worker = w;
+      return w;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showErrorState('WORKER ERROR', `Unable to initialize Web Worker: ${msg}`, true);
+      return null;
+    }
+  }
+
+  function dispatchSolve(mode: 'drag' | 'full', bypassCache = false) {
+    clearErrorState();
+
+    // Instant in-memory cache hit for previously solved full configurations
+    if (mode === 'full' && !bypassCache) {
+      const cKey = makeFullCacheKey(kind, regime, reynolds, topBc, stepHeight);
+      const cached = fullPayloadCache.get(cKey);
+      const needsMissingLam =
+        regime === 'turbulent' && compareLaminar && cached?.laminarComparison === null;
+      if (cached && !needsMissingLam) {
+        if (activeJobId > 0 && worker) {
+          worker.postMessage({ type: 'cancel', id: activeJobId } satisfies FdmWorkerRequest);
+        }
+        activeJobId = nextJobId++;
+        clearWatchdog();
+        payload = cached.payload;
+        laminarComparison = cached.laminarComparison;
+        if (probeX === null || probeX > payload.lx) {
+          probeX = defaultProbeForKind(kind);
+        }
+        const pt = extractSweepPoint(cKey, payload, payload.topBc, stepHeight);
+        if (pt) sweepPointCache.set(cKey, pt);
+
+        statusBadge.textContent = 'CACHED';
+        syncProbeUI();
+        syncButtonsUI();
+        updateTelemetryKPIs(true);
+        redrawBothCanvases();
+
+        if (sweepRunning) {
+          window.setTimeout(() => drainSweepQueue(), 24);
+        }
+        return;
+      }
+    }
+
+    const w = ensureWorker();
+    if (!w) return;
+
     if (activeJobId > 0) {
-      worker.postMessage({ type: 'cancel', id: activeJobId } satisfies FdmWorkerRequest);
+      w.postMessage({ type: 'cancel', id: activeJobId } satisfies FdmWorkerRequest);
     }
     const id = nextJobId++;
     activeJobId = id;
@@ -375,55 +732,67 @@ function initFdmLab() {
     }
 
     statusBadge.textContent = mode === 'drag' ? 'PREVIEW…' : 'SOLVING…';
-    worker.postMessage({
+    clearWatchdog();
+    watchdogTimer = window.setTimeout(() => {
+      if (activeJobId === id && payload === null) {
+        showErrorState(
+          'WORKER TIMEOUT',
+          'Solver Web Worker did not respond within 10s (network or chunk load may have failed). Click Retry Solver.',
+          true
+        );
+      }
+    }, 10000);
+
+    w.postMessage({
       type: 'solve',
       id,
       kind,
       reynolds,
       regime,
       mode,
+      stepHeight,
+      topBc,
       compareLaminar: regime === 'turbulent' && compareLaminar,
     } satisfies FdmWorkerRequest);
   }
 
-  worker.onmessage = (ev: MessageEvent<FdmWorkerResponse>) => {
-    const msg = ev.data;
-    if (!msg || msg.id < activeJobId) return;
+  function stopSweep() {
+    if (!sweepRunning && sweepQueue.length === 0) return;
+    sweepRunning = false;
+    sweepQueue = [];
+  }
 
-    if (msg.type === 'error') {
-      statusBadge.textContent = 'SOLVER WARN';
+  function drainSweepQueue() {
+    if (!sweepRunning) return;
+    if (sweepQueue.length === 0) {
+      sweepRunning = false;
+      syncButtonsUI();
+      redrawBothCanvases();
       return;
     }
-
-    payload = msg.payload;
-    if (probeX === null || probeX > payload.lx) {
-      probeX = defaultProbeForKind(kind, payload.lx);
-    }
-
-    if (msg.type === 'progress') {
-      statusBadge.textContent =
-        msg.payload.steps === 0 ? 'COARSE INIT' : `STEP ${msg.payload.steps}`;
-    } else if (msg.type === 'done') {
-      laminarComparison = msg.laminarComparison ?? null;
-      statusBadge.textContent = msg.payload.isPreview
-        ? 'LIVE DRAG'
-        : msg.payload.converged
-          ? 'CONVERGED'
-          : 'SETTLED';
-    }
-
-    syncProbeUI();
-    updateTelemetryKPIs();
-    redrawBothCanvases();
-  };
+    const nextH = sweepQueue.shift()!;
+    stepHeight = snapStepHeight(nextH);
+    activePresetId = null;
+    syncButtonsUI();
+    dispatchSolve('full');
+  }
 
   // =========================================================================
   // UI Event Listeners
   // =========================================================================
+  btnRetry.addEventListener('click', () => {
+    if (worker) {
+      worker.terminate();
+      worker = null;
+    }
+    dispatchSolve('full', true);
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-fdm-case]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextKind = btn.dataset.fdmCase as ActiveCaseKind;
       if (nextKind === kind) return;
+      stopSweep();
       kind = nextKind;
       const cfg = CASE_CONFIGS[kind];
       reynolds = regime === 'laminar' ? cfg.defaultLaminarRe : cfg.defaultTurbulentRe;
@@ -437,10 +806,58 @@ function initFdmLab() {
     });
   });
 
+  stepHSlider.addEventListener('input', () => {
+    stopSweep();
+    stepHeight = snapStepHeight(Number(stepHSlider.value));
+    activePresetId = null;
+    syncButtonsUI();
+    if (dragTimer !== null) window.clearTimeout(dragTimer);
+    dragTimer = window.setTimeout(() => {
+      dispatchSolve('drag');
+    }, 28);
+  });
+
+  stepHSlider.addEventListener('change', () => {
+    if (dragTimer !== null) {
+      window.clearTimeout(dragTimer);
+      dragTimer = null;
+    }
+    stopSweep();
+    stepHeight = snapStepHeight(Number(stepHSlider.value));
+    activePresetId = null;
+    syncButtonsUI();
+    dispatchSolve('full');
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-fdm-h-mark]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetH = snapStepHeight(Number(btn.dataset.fdmHMark));
+      if (Math.abs(targetH - stepHeight) < 1e-4) return;
+      stopSweep();
+      stepHeight = targetH;
+      activePresetId = null;
+      syncButtonsUI();
+      dispatchSolve('full');
+    });
+  });
+
+  root.querySelectorAll<HTMLButtonElement>('[data-fdm-topbc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextBc = btn.dataset.fdmTopbc as TopBoundaryKind;
+      if (nextBc === topBc) return;
+      stopSweep();
+      topBc = nextBc;
+      activePresetId = null;
+      syncButtonsUI();
+      dispatchSolve('full');
+    });
+  });
+
   root.querySelectorAll<HTMLButtonElement>('[data-fdm-regime]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextReg = btn.dataset.fdmRegime as FlowRegime;
       if (nextReg === regime) return;
+      stopSweep();
       regime = nextReg;
       const [minR, maxR] = getActiveReBounds();
       if (reynolds < minR || reynolds > maxR) {
@@ -460,6 +877,7 @@ function initFdmLab() {
   });
 
   reSlider.addEventListener('input', () => {
+    stopSweep();
     reynolds = Number(reSlider.value);
     reInput.value = String(reynolds);
     activePresetId = null;
@@ -475,6 +893,7 @@ function initFdmLab() {
       window.clearTimeout(dragTimer);
       dragTimer = null;
     }
+    stopSweep();
     reynolds = Number(reSlider.value);
     reInput.value = String(reynolds);
     rebuildReSliderAndMarks();
@@ -483,6 +902,7 @@ function initFdmLab() {
   });
 
   reInput.addEventListener('change', () => {
+    stopSweep();
     const [minR, maxR] = getActiveReBounds();
     const parsed = Number(reInput.value);
     if (Number.isFinite(parsed)) {
@@ -499,10 +919,13 @@ function initFdmLab() {
       const pid = btn.dataset.fdmPreset;
       const preset = FDM_PRESETS.find((p) => p.id === pid);
       if (!preset) return;
+      stopSweep();
       activePresetId = preset.id;
       kind = preset.kind as ActiveCaseKind;
       regime = preset.regime;
       reynolds = preset.reynolds;
+      if (preset.stepHeight !== undefined) stepHeight = snapStepHeight(preset.stepHeight);
+      if (preset.topBc !== undefined) topBc = preset.topBc;
       if (regime === 'laminar' && fieldMode === 'nu_ratio') fieldMode = 'speed';
       probeX = defaultProbeForKind(kind);
       rebuildReSliderAndMarks();
@@ -526,6 +949,36 @@ function initFdmLab() {
       syncButtonsUI();
       redrawBothCanvases();
     });
+  });
+
+  btnRunSweep.addEventListener('click', () => {
+    if (kind === 'cavity') return;
+    if (sweepRunning) {
+      stopSweep();
+      syncButtonsUI();
+      return;
+    }
+    chartTab = 'sweep';
+    sweepRunning = true;
+    sweepQueue = [...DEFAULT_SWEEP_HEIGHTS];
+    syncButtonsUI();
+    drainSweepQueue();
+  });
+
+  btnClearSweep.addEventListener('click', () => {
+    stopSweep();
+    for (const [k, pt] of sweepPointCache.entries()) {
+      if (
+        pt.kind === kind &&
+        pt.regime === regime &&
+        pt.reynolds === Math.round(reynolds) &&
+        pt.topBc === topBc
+      ) {
+        sweepPointCache.delete(k);
+      }
+    }
+    syncButtonsUI();
+    redrawBothCanvases();
   });
 
   btnStream.addEventListener('click', () => {
@@ -562,7 +1015,7 @@ function initFdmLab() {
     compareLaminar = !compareLaminar;
     syncButtonsUI();
     if (compareLaminar && regime === 'turbulent' && !laminarComparison) {
-      dispatchSolve('full');
+      dispatchSolve('full', true);
     } else {
       redrawBothCanvases();
     }
@@ -574,30 +1027,31 @@ function initFdmLab() {
     redrawBothCanvases();
   });
 
-  // Pointer probe synchronization on Viewport 01 & Viewport 02
-  const bindCanvasProbe = (
-    canvas: HTMLCanvasElement,
-    mapPxToX: (px: number) => number | null
-  ) => {
+  // Pointer probe synchronization on Viewport 01 & Viewport 02 (+ click-to-jump on Step Sweep)
+  const bindViewportProbe = (canvas: HTMLCanvasElement) => {
     let dragging = false;
     const updateFromEvent = (e: PointerEvent) => {
+      if (!vpXf) return;
       const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const xVal = mapPxToX(px);
-      if (xVal !== null) {
-        probeX = xVal;
-        syncProbeUI();
-        if (!showParticles) redrawBothCanvases();
-        else if (chCanvas) {
-          chXf = drawFdmChart(chCanvas, payload, {
-            tab: chartTab,
-            showUpperWall,
-            cavityValAxis,
-            zoomFocus,
-            probeX,
-            laminarComparison: regime === 'turbulent' && compareLaminar ? laminarComparison : null,
-          });
-        }
+      const xVal = vpXf.fromPxX(e.clientX - rect.left);
+      probeX = xVal;
+      syncProbeUI();
+      if (!showParticles) redrawBothCanvases();
+      else {
+        const sweepPts = getCurrentSweepGroupPoints();
+        const activeKey = makeFullCacheKey(kind, regime, reynolds, topBc, stepHeight);
+        const bcLabel = topBc === 'slip' ? 'free-slip' : 'no-slip';
+        chXf = drawFdmChart(chCanvas, payload, {
+          tab: chartTab,
+          showUpperWall,
+          cavityValAxis,
+          zoomFocus,
+          probeX,
+          laminarComparison: regime === 'turbulent' && compareLaminar ? laminarComparison : null,
+          sweepPoints: sweepPts,
+          activeSweepKey: activeKey,
+          sweepContextLabel: `${sweepPts.length} pt${sweepPts.length === 1 ? '' : 's'} · Re=${Math.round(reynolds)} · ${bcLabel} · ${regime}`,
+        });
       }
     };
 
@@ -615,8 +1069,44 @@ function initFdmLab() {
     });
   };
 
-  bindCanvasProbe(vpCanvas, (px) => (vpXf ? vpXf.fromPxX(px) : null));
-  bindCanvasProbe(chCanvas, (px) => (chXf && chXf.isSpatialX ? chXf.fromPxX(px) : null));
+  const bindChartInteraction = (canvas: HTMLCanvasElement) => {
+    let dragging = false;
+    const updateSpatialProbe = (e: PointerEvent) => {
+      if (!chXf || !chXf.isSpatialX) return;
+      const rect = canvas.getBoundingClientRect();
+      probeX = chXf.fromPxX(e.clientX - rect.left);
+      syncProbeUI();
+      redrawBothCanvases();
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (chXf?.isStepSweepX && (kind === 'bfs' || kind === 'ffs')) {
+        const rect = canvas.getBoundingClientRect();
+        const hClicked = snapStepHeight(chXf.fromPxX(e.clientX - rect.left));
+        if (Math.abs(hClicked - stepHeight) > 1e-4) {
+          stopSweep();
+          stepHeight = hClicked;
+          activePresetId = null;
+          syncButtonsUI();
+          dispatchSolve('full');
+        }
+        return;
+      }
+      dragging = true;
+      updateSpatialProbe(e);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if ((dragging || e.pointerType === 'mouse') && chXf?.isSpatialX) {
+        updateSpatialProbe(e);
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      dragging = false;
+    });
+  };
+
+  bindViewportProbe(vpCanvas);
+  bindChartInteraction(chCanvas);
 
   // 60 FPS Live Particle Advection Loop (pauses when off-screen or particles disabled)
   let isVisible = true;
@@ -643,6 +1133,7 @@ function initFdmLab() {
       showParticles,
       zoomFocus,
       probeX,
+      errorMessage: workerErrorMsg,
     });
   };
   rafId = requestAnimationFrame(animate);
@@ -658,10 +1149,13 @@ function initFdmLab() {
   document.addEventListener(
     'astro:before-swap',
     () => {
+      clearWatchdog();
+      if (dragTimer !== null) window.clearTimeout(dragTimer);
       if (rafId !== null) cancelAnimationFrame(rafId);
       visObserver.disconnect();
       themeObserver.disconnect();
-      worker.terminate();
+      worker?.terminate();
+      worker = null;
     },
     { once: true }
   );
