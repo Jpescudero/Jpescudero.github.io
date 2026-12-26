@@ -2,10 +2,10 @@ export const SITE = {
   name: 'Jorge Pérez Escudero',
   handle: 'Jpescudero',
   siteUrl: 'https://jpescudero.github.io',
-  title: 'Jorge Pérez Escudero — Aeronautical Engineer',
-  headline: 'Aeronautical Engineer',
+  title: 'Jorge Pérez Escudero — Aeronautical Engineering',
+  headline: 'Aeronautical Engineering',
   shortBio:
-    'Aeronautical Engineer. Personal space showcasing engineering projects built for fast, high-fidelity live trade studies and order-of-magnitude engineering judgement.',
+    'Aeronautical Engineering. Personal space showcasing engineering projects built for fast, high-fidelity live trade studies and order-of-magnitude engineering judgement.',
   location: 'Madrid, Spain',
   links: {
     github: 'https://github.com/Jpescudero',

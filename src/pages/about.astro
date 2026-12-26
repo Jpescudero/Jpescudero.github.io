@@ -21,13 +21,6 @@ import { SITE } from '@/config/site';
         </span>
       </h1>
 
-      <p
-        class="mt-4 font-display text-sm font-light uppercase tracking-[0.22em] text-[var(--fg-muted)] sm:text-base"
-        data-hero-fade
-      >
-        {SITE.headline}
-      </p>
-
       <div class="mt-6 h-px w-full max-w-lg bg-[var(--border-strong)]" data-draw-line></div>
 
       <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed text-[var(--fg-secondary)] sm:text-base" data-hero-fade>
@@ -47,9 +40,32 @@ import { SITE } from '@/config/site';
       </div>
     </section>
 
-    <!-- Direct Contact -->
+    <!-- Background & Direct Contact -->
     <section id="contact" class="mt-14 scroll-mt-24" data-reveal-group>
-      <div class="max-w-2xl">
+      <div class="grid items-stretch gap-6 md:grid-cols-2">
+        <div data-reveal-item class="editorial-card corner-brackets h-full p-7">
+          <div class="relative z-10 flex h-full flex-col justify-between">
+            <div>
+              <span class="eyebrow-tech">Profile &amp; Background</span>
+              <h2 class="display-heading mt-3 text-xl text-[var(--fg)]">
+                About Me
+              </h2>
+              <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
+                I am an engineer at Airbus, working in the Thermal and Ice Systems Analysis department.
+              </p>
+              <p class="mt-3 text-sm leading-relaxed text-[var(--fg-secondary)]">
+                Throughout my career, building fast tools to test real physics used to mean spending far more time
+                writing code than thinking through the problem. Today, combining established theoretical models with
+                agile browser solvers lets me turn that around—exploring thermal, aerodynamic, and icing physics
+                interactively to focus on engineering judgement.
+              </p>
+            </div>
+            <p class="mt-7 font-mono text-xs uppercase tracking-[0.16em] text-[var(--fg-muted)]">
+              Thermal &amp; Ice Systems Analysis &middot; Airbus
+            </p>
+          </div>
+        </div>
+
         <div data-reveal-item class="editorial-card corner-brackets h-full p-7">
           <div class="relative z-10 flex h-full flex-col justify-between">
             <div>
