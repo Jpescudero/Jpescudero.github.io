@@ -6,7 +6,9 @@
 export type CaseKind = 'cavity' | 'bfs' | 'ffs' | 'channel';
 export type FlowRegime = 'laminar' | 'turbulent';
 export type AdvectionScheme = 'central' | 'upwind1' | 'quick' | 'hybrid';
-export type BoundaryKind = 'wall' | 'inlet' | 'outlet';
+export type BoundaryKind = 'wall' | 'inlet' | 'outlet' | 'slip';
+export type TopBoundaryKind = 'wall' | 'slip';
+export type InletProfileKind = 'poiseuille' | 'half_poiseuille';
 export type WallSide = 'west' | 'east' | 'south' | 'north';
 export type TurbulentClosureKind = 'smagorinsky' | 'prandtl' | 'hybrid_algebraic';
 
@@ -46,12 +48,15 @@ export interface CaseMetadata {
   expansionRatio?: number;
   contractionRatio?: number;
   stepHeight?: number;
+  stepHeightRequested?: number;
   channelHeight?: number;
   channelLength?: number;
   xStep?: number;
   jStep?: number;
   iStep?: number;
   meanInletVelocity?: number;
+  topBc?: TopBoundaryKind;
+  inletProfile?: InletProfileKind;
 }
 
 export interface CaseSpec {
@@ -158,9 +163,28 @@ export interface WallCurve {
   cp: Float64Array;
 }
 
+export interface FdmStepSweepPoint {
+  cacheKey: string;
+  kind: 'bfs' | 'ffs';
+  reynolds: number;
+  regime: FlowRegime;
+  topBc: TopBoundaryKind;
+  stepHeight: number;
+  ratio: number;
+  x1OverH: number | null;
+  x1OverStep: number | null;
+  pressureDrop: number;
+  uMax: number;
+  xSepUpstreamOverStep: number | null;
+  yReattachStepOverStep: number | null;
+  xReattachTopOverStep: number | null;
+}
+
 export interface FdmDiagnosticsPayload {
   kind: CaseKind;
   regime: FlowRegime;
+  topBc: TopBoundaryKind;
+  inletProfile?: InletProfileKind;
   closureLabel: string;
   reynolds: number;
   nx: number;
@@ -221,18 +245,34 @@ export interface FdmDiagnosticsPayload {
     x2OverH: number | null;
     x3OverH: number | null;
     erturkRef: number | null;
+    pressureDrop: number;
+    uMax: number;
+    psiMin: number;
+    cfOutletTheory: number;
     massErrorRel: number;
     outletPoiseuilleRmse: number;
     stepHeight: number;
+    expansionRatio: number;
     xStep: number;
+    topBc: TopBoundaryKind;
+    inletProfile: InletProfileKind;
   };
   ffsMetrics?: {
     xSepUpstreamOverStep: number | null;
     yReattachStepOverStep: number | null;
     xReattachTopOverStep: number | null;
+    pressureDrop: number;
+    uMax: number;
+    psiMin: number;
+    psiMinUpstream: number;
+    psiMinTop: number;
+    cfOutletTheory: number;
     massErrorRel: number;
     outletPoiseuilleRmse: number;
     stepHeight: number;
+    contractionRatio: number;
     xStep: number;
+    topBc: TopBoundaryKind;
+    inletProfile: InletProfileKind;
   };
 }

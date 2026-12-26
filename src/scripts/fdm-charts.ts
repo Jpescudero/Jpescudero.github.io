@@ -22,10 +22,14 @@ import {
   GHIA_X,
   GHIA_Y,
 } from '@/lib/fdm/benchmarks.ts';
-import type { FdmDiagnosticsPayload, WallCurve } from '@/lib/fdm/types.ts';
+import type {
+  FdmDiagnosticsPayload,
+  FdmStepSweepPoint,
+  WallCurve,
+} from '@/lib/fdm/types.ts';
 import { getFdmPalette, resizeCanvasHiDPI } from './fdm-viewport.ts';
 
-export type FdmChartTab = 'cf' | 'validation' | 'profile' | 'cp';
+export type FdmChartTab = 'cf' | 'validation' | 'profile' | 'cp' | 'sweep';
 
 export interface FdmChartOptions {
   tab: FdmChartTab;
@@ -34,10 +38,14 @@ export interface FdmChartOptions {
   zoomFocus: boolean;
   probeX: number | null;
   laminarComparison: FdmDiagnosticsPayload | null;
+  sweepPoints?: FdmStepSweepPoint[];
+  activeSweepKey?: string | null;
+  sweepContextLabel?: string;
 }
 
 export interface FdmChartTransform {
   isSpatialX: boolean;
+  isStepSweepX?: boolean;
   xMin: number;
   xMax: number;
   plotX: number;
@@ -330,15 +338,33 @@ export function drawFdmChart(
         : 'x / H';
 
   // =========================================================================
+  // TAB 5: PARAMETRIC STEP-HEIGHT SWEEP (h/H in [0.15, 0.65])
+  // =========================================================================
+  if (opts.tab === 'sweep' && (payload.kind === 'bfs' || payload.kind === 'ffs')) {
+    return drawStepSweepChart(
+      ctx,
+      width,
+      height,
+      pal,
+      payload.kind,
+      opts.sweepPoints ?? [],
+      opts.activeSweepKey ?? null,
+      opts.sweepContextLabel ?? ''
+    );
+  }
+
+  // =========================================================================
   // TAB 1: SKIN FRICTION Cf(x) & SEPARATION BUBBLES
   // =========================================================================
   if (opts.tab === 'cf') {
     const [xMin, xMax] = getSpatialXRange(payload, opts.zoomFocus);
+    const showNorthCf =
+      payload.kind === 'cavity' || (opts.showUpperWall && payload.topBc !== 'slip');
     const curvesToMeasure: Array<{ w: WallCurve | undefined; key: 'cf' }> = [
       { w: payload.primaryWall, key: 'cf' },
       { w: payload.stepTopWall, key: 'cf' },
     ];
-    if (opts.showUpperWall || payload.kind === 'cavity') {
+    if (showNorthCf) {
       curvesToMeasure.push({ w: payload.secondaryWall, key: 'cf' });
     }
     if (opts.laminarComparison) {
@@ -378,9 +404,12 @@ export function drawFdmChart(
       shadeNegativeRegion(ctx, payload.secondaryWall.x, payload.secondaryWall.cf, xMin, xMax, toX, toY, negFill);
     }
 
-    // Poiseuille analytical asymptote on BFS (6/Re) & FFS step (48/Re)
+    // Analytical outlet asymptote on BFS & FFS (adapts automatically to h/H and slip vs wall!)
     if (payload.kind === 'bfs' || payload.kind === 'ffs') {
-      const cfPois = payload.kind === 'bfs' ? 6.0 / payload.reynolds : 48.0 / payload.reynolds;
+      const cfPois =
+        payload.kind === 'bfs'
+          ? (payload.bfsMetrics?.cfOutletTheory ?? 6.0 / payload.reynolds)
+          : (payload.ffsMetrics?.cfOutletTheory ?? 48.0 / payload.reynolds);
       if (cfPois >= yMin && cfPois <= yMax) {
         const py = toY(cfPois);
         ctx.strokeStyle = pal.ok;
@@ -429,7 +458,7 @@ export function drawFdmChart(
     if (payload.stepTopWall) {
       drawWallSeries(ctx, payload.stepTopWall.x, payload.stepTopWall.cf, xMin, xMax, toX, toY, pal.cyan, 2.1);
     }
-    if ((opts.showUpperWall || payload.kind === 'cavity') && payload.secondaryWall) {
+    if (showNorthCf && payload.secondaryWall) {
       drawWallSeries(
         ctx,
         payload.secondaryWall.x,
@@ -471,6 +500,7 @@ export function drawFdmChart(
     }
     ctx.restore();
 
+    const poisLabel = payload.topBc === 'slip' ? 'Half-Pois.' : 'Poiseuille';
     const legend =
       payload.kind === 'cavity'
         ? [
@@ -482,12 +512,13 @@ export function drawFdmChart(
               { label: 'Upstream (y=0)', color: pal.accent },
               { label: 'Step Top (y=h)', color: pal.cyan },
               ...(opts.laminarComparison ? [{ label: 'Lam Ref', color: pal.steel, dash: [5, 4] }] : []),
+              { label: poisLabel, color: pal.ok, dash: [2, 3] },
             ]
           : [
               { label: 'Lower Wall', color: pal.accent },
-              ...(opts.showUpperWall ? [{ label: 'Upper Wall', color: pal.cyan, dash: [4, 3] }] : []),
+              ...(showNorthCf ? [{ label: 'Upper Wall', color: pal.cyan, dash: [4, 3] }] : []),
               ...(opts.laminarComparison ? [{ label: 'Lam Ref', color: pal.steel, dash: [5, 4] }] : []),
-              { label: 'Poiseuille', color: pal.ok, dash: [2, 3] },
+              { label: poisLabel, color: pal.ok, dash: [2, 3] },
             ];
     drawLegendItems(ctx, plotX + plotW, plotY - 11, legend);
 
@@ -683,18 +714,29 @@ export function drawFdmChart(
       }
 
       drawLegendItems(ctx, plotX + plotW, plotY - 11, [
-        { label: 'Live MAC', color: pal.accent, dot: true },
-        { label: 'Erturk (2008)', color: pal.cyan, dot: true },
+        {
+          label:
+            payload.topBc === 'slip'
+              ? `Live (slip, ER=${(payload.bfsMetrics?.expansionRatio ?? 2).toFixed(2)})`
+              : `Live (ER=${(payload.bfsMetrics?.expansionRatio ?? 2).toFixed(2)})`,
+          color: pal.accent,
+          dot: true,
+        },
+        { label: 'Erturk (ER=2 wall)', color: pal.cyan, dot: true },
         { label: 'Gartling Re800', color: pal.ok, dot: true },
       ]);
       return null;
     }
 
-    // FFS: Outlet u(y) vs Exact Contracted Poiseuille Parabola
+    // FFS: Outlet u(y) vs Exact Contracted Poiseuille / Half-Poiseuille Parabola
     if (payload.outletProfile) {
       const op = payload.outletProfile;
-      let uMax = 3.2;
-      for (let k = 0; k < op.u.length; k++) uMax = Math.max(uMax, op.u[k] * 1.1, op.uAnalytical[k] * 1.1);
+      let uMax = 2.4;
+      for (let k = 0; k < op.u.length; k++) uMax = Math.max(uMax, op.u[k] * 1.12, op.uAnalytical[k] * 1.12);
+      const yOutLo = op.y.length > 0 ? op.y[0] : 0.5;
+      const yOutHi = op.y.length > 0 ? op.y[op.y.length - 1] : 1.0;
+      const profTitle =
+        payload.topBc === 'slip' ? 'y / H · Contracted Half-Poiseuille' : 'y / H · Contracted Poiseuille';
       const { toX, toY } = drawGridAndAxes(
         ctx,
         pal,
@@ -704,10 +746,10 @@ export function drawFdmChart(
         plotH,
         0,
         uMax,
-        0.5,
-        1.0,
+        yOutLo,
+        yOutHi,
         'Outlet Velocity u(L, y)',
-        'y / H · Contracted Poiseuille'
+        profTitle
       );
 
       // Analytical parabola (dashed)
@@ -738,7 +780,11 @@ export function drawFdmChart(
 
       drawLegendItems(ctx, plotX + plotW, plotY - 11, [
         { label: 'Simulated Outlet', color: pal.accent },
-        { label: 'Exact Poiseuille', color: pal.cyan, dash: [5, 4] },
+        {
+          label: payload.topBc === 'slip' ? 'Exact Half-Poiseuille' : 'Exact Poiseuille',
+          color: pal.cyan,
+          dash: [5, 4],
+        },
       ]);
     }
     return null;
@@ -768,12 +814,17 @@ export function drawFdmChart(
       yArr[0] = jBot * pl.dy;
       uArr[0] = 0.0;
       yArr[m - 1] = pl.ly;
-      uArr[m - 1] = pl.kind === 'cavity' ? 1.0 : 0.0;
       for (let j = jBot; j < pl.ny; j++) {
         const idx = j - jBot + 1;
         yArr[idx] = pl.yc[j];
         uArr[idx] = (1 - alpha) * pl.u[j * nxU + i] + alpha * pl.u[j * nxU + i + 1];
       }
+      uArr[m - 1] =
+        pl.kind === 'cavity'
+          ? 1.0
+          : pl.topBc === 'slip' && m >= 3
+            ? uArr[m - 2]
+            : 0.0;
       return { y: yArr, u: uArr, yBot: jBot * pl.dy };
     };
 
@@ -1020,6 +1071,291 @@ export function drawFdmChart(
 
   return {
     isSpatialX: true,
+    xMin,
+    xMax,
+    plotX,
+    plotW,
+    fromPxX: (px) => Math.max(xMin, Math.min(xMax, xMin + ((px - plotX) / plotW) * (xMax - xMin))),
+  };
+}
+
+/**
+ * Dual-axis parametric Step-Height Sweep renderer vs `h/H in [0.15, 0.65]`:
+ *   - BFS: `x₁ / H` (left, terracotta) & `x₁ / h` (right, cyan)
+ *   - FFS: `Δp` (left, terracotta), `u_max` (right, cyan) & `1.5 · CR` theory (dashed green)
+ * Features dynamic anti-overlap label placement when series cross (e.g. FFS at h/H = 0.60).
+ */
+function drawStepSweepChart(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  pal: ReturnType<typeof getFdmPalette>,
+  kind: 'bfs' | 'ffs',
+  points: FdmStepSweepPoint[],
+  activeCacheKey: string | null,
+  contextLabel: string
+): FdmChartTransform {
+  const padL = 48;
+  const padR = 48;
+  const padT = 34;
+  const padB = 36;
+  const plotW = Math.max(60, width - padL - padR);
+  const plotH = Math.max(60, height - padT - padB);
+  const plotX = padL;
+  const plotY = padT;
+
+  const xMin = 0.15;
+  const xMax = 0.65;
+  const toX = (h: number) => plotX + ((h - xMin) / (xMax - xMin)) * plotW;
+
+  const sorted = [...points].sort((a, b) => a.stepHeight - b.stepHeight);
+
+  let lMin = 0;
+  let lMax = kind === 'bfs' ? 20 : 6.5;
+  let rMin = kind === 'bfs' ? 0 : 1.0;
+  let rMax = kind === 'bfs' ? 34 : 4.6;
+
+  if (sorted.length > 0) {
+    if (kind === 'bfs') {
+      const valsH = sorted.map((p) => p.x1OverH).filter((v): v is number => v !== null);
+      const valsh = sorted.map((p) => p.x1OverStep).filter((v): v is number => v !== null);
+      if (valsH.length > 0) lMax = Math.max(5, Math.max(...valsH) * 1.18);
+      if (valsh.length > 0) rMax = Math.max(10, Math.max(...valsh) * 1.18);
+    } else {
+      const dps = sorted.map((p) => p.pressureDrop);
+      const uMaxs = sorted.map((p) => p.uMax);
+      lMin = Math.min(0, Math.min(...dps) * 1.1);
+      lMax = Math.max(1.2, Math.max(...dps) * 1.2);
+      rMin = 1.0;
+      rMax = Math.max(4.5, Math.max(...uMaxs) * 1.14);
+    }
+  }
+
+  const toYL = (v: number) => plotY + (1.0 - (v - lMin) / Math.max(lMax - lMin, 1e-6)) * plotH;
+  const toYR = (v: number) => plotY + (1.0 - (v - rMin) / Math.max(rMax - rMin, 1e-6)) * plotH;
+
+  // Background grid
+  ctx.strokeStyle = pal.grid;
+  ctx.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const py = plotY + (k / 4) * plotH;
+    ctx.beginPath();
+    ctx.moveTo(plotX, py);
+    ctx.lineTo(plotX + plotW, py);
+    ctx.stroke();
+  }
+  for (let h = 0.2; h <= 0.601; h += 0.1) {
+    const px = toX(h);
+    ctx.beginPath();
+    ctx.moveTo(px, plotY);
+    ctx.lineTo(px, plotY + plotH);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = pal.axis;
+  ctx.strokeRect(plotX, plotY, plotW, plotH);
+
+  // Dual Y-axis ticks
+  ctx.font = '500 9px "JetBrains Mono", monospace';
+  ctx.textBaseline = 'middle';
+  for (let k = 0; k <= 4; k++) {
+    const py = plotY + (k / 4) * plotH;
+    const lv = lMax - (k / 4) * (lMax - lMin);
+    const rv = rMax - (k / 4) * (rMax - rMin);
+    ctx.fillStyle = pal.accent;
+    ctx.textAlign = 'right';
+    ctx.fillText(lv.toFixed(1), plotX - 6, py);
+    ctx.fillStyle = pal.cyan;
+    ctx.textAlign = 'left';
+    ctx.fillText(rv.toFixed(1), plotX + plotW + 6, py);
+  }
+
+  // X-axis ticks
+  ctx.fillStyle = pal.textMuted;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (const h of [0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.65]) {
+    ctx.fillText(h.toFixed(2), toX(h), plotY + plotH + 6);
+  }
+  ctx.fillText('Step Height Ratio h / H (click point to inspect)', plotX + plotW * 0.5, plotY + plotH + 20);
+
+  // Axis headers & context subtitle
+  ctx.font = '600 9px "JetBrains Mono", monospace';
+  ctx.textBaseline = 'bottom';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = pal.accent;
+  ctx.fillText(kind === 'bfs' ? '● x₁ / H' : '● Δp', plotX, plotY - 6);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = pal.cyan;
+  ctx.fillText(
+    kind === 'bfs' ? '● x₁ / h' : '● u_max  (--- 1.5·CR)',
+    plotX + plotW,
+    plotY - 6
+  );
+
+  if (contextLabel) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = pal.textMuted;
+    ctx.font = '500 8.5px "JetBrains Mono", monospace';
+    ctx.fillText(contextLabel, plotX + plotW * 0.5, plotY - 19);
+  }
+
+  // FFS theoretical peak-velocity curve: u_max = 1.5 * CR = 1.5 / (1 - h/H)
+  if (kind === 'ffs') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plotX, plotY, plotW, plotH);
+    ctx.clip();
+    ctx.strokeStyle = pal.ok;
+    ctx.lineWidth = 1.45;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    for (let k = 0; k <= 50; k++) {
+      const h = xMin + (k / 50) * (xMax - xMin);
+      const uTheory = 1.5 / (1.0 - h);
+      const px = toX(h);
+      const py = toYR(uTheory);
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  if (sorted.length === 0) {
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = pal.textMuted;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      'Drag h/H or click "Run Sweep 0.20–0.60" to accumulate sweep curves.',
+      plotX + plotW * 0.5,
+      plotY + plotH * 0.5
+    );
+  } else {
+    type LabelledPt = {
+      x: number;
+      y: number;
+      py: number;
+      active: boolean;
+      labelY: number;
+    };
+
+    const buildSeriesPair = (): [LabelledPt[], LabelledPt[]] => {
+      const leftOut: LabelledPt[] = [];
+      const rightOut: LabelledPt[] = [];
+
+      for (const p of sorted) {
+        const yLVal = kind === 'bfs' ? p.x1OverH : p.pressureDrop;
+        const yRVal = kind === 'bfs' ? p.x1OverStep : p.uMax;
+        const active = p.cacheKey === activeCacheKey;
+        const gap = active ? 13 : 10;
+
+        if (yLVal !== null && yRVal !== null) {
+          const pyL = toYL(yLVal);
+          const pyR = toYR(yRVal);
+          const leftIsHigher = pyL <= pyR;
+          let lblYL = leftIsHigher ? pyL - gap : pyL + gap;
+          let lblYR = leftIsHigher ? pyR + gap : pyR - gap;
+
+          lblYL = Math.max(plotY + 9, Math.min(plotY + plotH - 9, lblYL));
+          lblYR = Math.max(plotY + 9, Math.min(plotY + plotH - 9, lblYR));
+
+          // Enforce minimum vertical separation of 14 px when clamped near top/bottom borders
+          if (Math.abs(lblYL - lblYR) < 14) {
+            const mid = 0.5 * (lblYL + lblYR);
+            if (leftIsHigher) {
+              lblYL = Math.max(plotY + 8, mid - 7.5);
+              lblYR = Math.min(plotY + plotH - 8, lblYL + 14.5);
+            } else {
+              lblYR = Math.max(plotY + 8, mid - 7.5);
+              lblYL = Math.min(plotY + plotH - 8, lblYR + 14.5);
+            }
+          }
+
+          leftOut.push({ x: p.stepHeight, y: yLVal, py: pyL, active, labelY: lblYL });
+          rightOut.push({ x: p.stepHeight, y: yRVal, py: pyR, active, labelY: lblYR });
+        } else if (yLVal !== null) {
+          const pyL = toYL(yLVal);
+          leftOut.push({
+            x: p.stepHeight,
+            y: yLVal,
+            py: pyL,
+            active,
+            labelY: Math.max(plotY + 9, pyL - gap),
+          });
+        } else if (yRVal !== null) {
+          const pyR = toYR(yRVal);
+          rightOut.push({
+            x: p.stepHeight,
+            y: yRVal,
+            py: pyR,
+            active,
+            labelY: Math.max(plotY + 9, pyR - gap),
+          });
+        }
+      }
+      return [leftOut, rightOut];
+    };
+
+    const [leftPts, rightPts] = buildSeriesPair();
+    const showAllLabels = sorted.length <= 7;
+    const pillBg = pal.isDark ? 'rgba(13, 19, 33, 0.82)' : 'rgba(247, 243, 230, 0.86)';
+
+    const drawCurveAndNodes = (pts: LabelledPt[], color: string) => {
+      if (pts.length >= 2) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.05;
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          const px = toX(pt.x);
+          if (idx === 0) ctx.moveTo(px, pt.py);
+          else ctx.lineTo(px, pt.py);
+        });
+        ctx.stroke();
+      }
+      for (const pt of pts) {
+        const px = toX(pt.x);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(px, pt.py, pt.active ? 5.0 : 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        if (pt.active) {
+          ctx.strokeStyle = pal.text;
+          ctx.lineWidth = 1.35;
+          ctx.beginPath();
+          ctx.arc(px, pt.py, 7.4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    };
+
+    const drawSeriesLabels = (pts: LabelledPt[], color: string) => {
+      ctx.font = '600 8.5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pt of pts) {
+        if (!showAllLabels && !pt.active) continue;
+        const txt = pt.y.toFixed(2);
+        const tw = ctx.measureText(txt).width;
+        const lx = Math.max(plotX + tw * 0.5 + 4, Math.min(plotX + plotW - tw * 0.5 - 4, toX(pt.x)));
+        ctx.fillStyle = pillBg;
+        ctx.fillRect(lx - tw * 0.5 - 2.5, pt.labelY - 5.5, tw + 5, 11);
+        ctx.fillStyle = color;
+        ctx.fillText(txt, lx, pt.labelY);
+      }
+    };
+
+    drawCurveAndNodes(leftPts, pal.accent);
+    drawCurveAndNodes(rightPts, pal.cyan);
+    drawSeriesLabels(leftPts, pal.accent);
+    drawSeriesLabels(rightPts, pal.cyan);
+  }
+
+  return {
+    isSpatialX: false,
+    isStepSweepX: true,
     xMin,
     xMax,
     plotX,

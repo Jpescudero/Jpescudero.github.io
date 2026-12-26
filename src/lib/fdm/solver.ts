@@ -54,12 +54,12 @@ function bcArray(val: number | Float64Array, size: number): Float64Array {
 function extractBcVectors(cs: CaseSpec): BcVectors {
   const { nx, ny } = cs.grid;
   return {
-    uWest: bcArray(cs.west.u, ny),
-    uEast: bcArray(cs.east.u, ny),
+    uWest: cs.west.kind === 'slip' ? new Float64Array(ny) : bcArray(cs.west.u, ny),
+    uEast: cs.east.kind === 'slip' ? new Float64Array(ny) : bcArray(cs.east.u, ny),
     uSouth: bcArray(cs.south.u, nx + 1),
     uNorth: bcArray(cs.north.u, nx + 1),
-    vSouth: bcArray(cs.south.v, nx),
-    vNorth: bcArray(cs.north.v, nx),
+    vSouth: cs.south.kind === 'slip' ? new Float64Array(nx) : bcArray(cs.south.v, nx),
+    vNorth: cs.north.kind === 'slip' ? new Float64Array(nx) : bcArray(cs.north.v, nx),
     vWest: bcArray(cs.west.v, ny + 1),
     vEast: bcArray(cs.east.v, ny + 1),
   };
@@ -137,7 +137,7 @@ function fillPadU(u: Float64Array, up: Float64Array, cs: CaseSpec, bcs: BcVector
   const nxU = nx + 1;
   up.set(u, nxU);
 
-  if (cs.south.kind === 'outlet') {
+  if (cs.south.kind === 'outlet' || cs.south.kind === 'slip') {
     for (let i = 0; i < nxU; i++) up[i] = u[i];
   } else {
     for (let i = 0; i < nxU; i++) up[i] = 2.0 * bcs.uSouth[i] - u[i];
@@ -145,7 +145,7 @@ function fillPadU(u: Float64Array, up: Float64Array, cs: CaseSpec, bcs: BcVector
 
   const topGhost = (ny + 1) * nxU;
   const topInner = (ny - 1) * nxU;
-  if (cs.north.kind === 'outlet') {
+  if (cs.north.kind === 'outlet' || cs.north.kind === 'slip') {
     for (let i = 0; i < nxU; i++) up[topGhost + i] = u[topInner + i];
   } else {
     for (let i = 0; i < nxU; i++) up[topGhost + i] = 2.0 * bcs.uNorth[i] - u[topInner + i];
@@ -161,9 +161,14 @@ function fillPadV(v: Float64Array, vp: Float64Array, cs: CaseSpec, bcs: BcVector
     const rowVp = j * nxVp;
     const rowV = j * nx;
     for (let i = 0; i < nx; i++) vp[rowVp + 1 + i] = v[rowV + i];
-    vp[rowVp] = cs.west.kind === 'outlet' ? v[rowV] : 2.0 * bcs.vWest[j] - v[rowV];
+    vp[rowVp] =
+      cs.west.kind === 'outlet' || cs.west.kind === 'slip'
+        ? v[rowV]
+        : 2.0 * bcs.vWest[j] - v[rowV];
     vp[rowVp + nx + 1] =
-      cs.east.kind === 'outlet' ? v[rowV + nx - 1] : 2.0 * bcs.vEast[j] - v[rowV + nx - 1];
+      cs.east.kind === 'outlet' || cs.east.kind === 'slip'
+        ? v[rowV + nx - 1]
+        : 2.0 * bcs.vEast[j] - v[rowV + nx - 1];
   }
 }
 
@@ -272,13 +277,13 @@ function buildVelocityAdiOp(
           if (isOuter) {
             if (bcOuter.kind === 'outlet') {
               diagAxis[k] += coeff;
-            } else {
+            } else if (bcOuter.kind !== 'slip') {
               rhsBc[k] += coeff * bcArr[coordIdx];
             }
           }
         }
       } else {
-        if (bcOuter.kind !== 'outlet') {
+        if (bcOuter.kind !== 'outlet' && bcOuter.kind !== 'slip') {
           diagAxis[k] -= 2.0 * coeff;
           rhsBc[k] += 2.0 * coeff * bcArr[coordIdx];
         }
@@ -917,6 +922,8 @@ function makeCoarseCase(cs: CaseSpec): CaseSpec | null {
       inletLength: xStep,
       downstreamLength: g.lx - xStep,
       meanInletVelocity: m.meanInletVelocity ?? 1.0,
+      topBc: m.topBc,
+      inletProfile: m.inletProfile,
     });
   }
   if (cs.kind === 'ffs') {
@@ -930,6 +937,8 @@ function makeCoarseCase(cs: CaseSpec): CaseSpec | null {
       upstreamLength: xStep,
       downstreamLength: g.lx - xStep,
       meanInletVelocity: m.meanInletVelocity ?? 1.0,
+      topBc: m.topBc,
+      inletProfile: m.inletProfile,
     });
   }
   return makeChannelCase(cs.reynolds, cNx, cNy, g.lx, g.ly, m.meanInletVelocity ?? 1.0);

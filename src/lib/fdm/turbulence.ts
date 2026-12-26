@@ -9,10 +9,11 @@
  * significantly outperforms grid-scale 2D Smagorinsky for steady RANS-like mean profiles.
  */
 
-import type { CaseKind, EddyViscosityFn, MACGrid, WallSide } from './types.ts';
+import type { CaseKind, EddyViscosityFn, MACGrid, TopBoundaryKind, WallSide } from './types.ts';
 
 const ALL_WALL_SIDES: readonly WallSide[] = ['west', 'east', 'south', 'north'];
 const CHANNEL_WALL_SIDES: readonly WallSide[] = ['south', 'north'];
+const SOUTH_ONLY_WALL_SIDES: readonly WallSide[] = ['south'];
 
 function edt1d(
   f: Float64Array,
@@ -248,6 +249,8 @@ export function makePrandtlMixingLength(opts: PrandtlOptions = {}): EddyViscosit
   const aPlus = opts.aPlus ?? 26.0;
   const useWallDamping = opts.useWallDamping ?? true;
   const dampingMode = opts.dampingMode ?? 'wall_utau';
+  const hasSouth = wallSides.includes('south');
+  const hasNorth = wallSides.includes('north');
   const hasWestEast = wallSides.includes('west') && wallSides.includes('east');
 
   let cachedGrid: MACGrid | null = null;
@@ -341,15 +344,26 @@ export function makePrandtlMixingLength(opts: PrandtlOptions = {}): EddyViscosit
         const s = sMag[k];
         const dw = dWall[k];
         const hLocal = ly - jBottomFluid[i] * dy;
-        // Free separated shear layer behind BFS step mixes across full step/channel shear thickness (~0.085 H)
+        // Free separated shear layer behind BFS step mixes across full step/channel shear thickness (~0.085 H).
+        // When north is a free-slip symmetry plane (!hasNorth), hLocal itself is the half-channel height delta.
         const capFactor = separatedShearBoost && sepFlag[i] ? 0.17 : outerCapFactor;
-        const lCap = capFactor * 0.5 * Math.max(hLocal, dy);
+        const halfSpan = hasSouth && hasNorth ? 0.5 * Math.max(hLocal, dy) : Math.max(hLocal, dy);
+        const lCap = capFactor * halfSpan;
 
         let damp = 1.0;
         if (useWallDamping) {
           let dPlus: number;
           if (dampingMode === 'wall_utau') {
-            let ut = yVal <= yMidFluid[i] ? utauS[i] : utauN[i];
+            let ut: number;
+            if (hasSouth && hasNorth) {
+              ut = yVal <= yMidFluid[i] ? utauS[i] : utauN[i];
+            } else if (hasSouth) {
+              ut = utauS[i];
+            } else if (hasNorth) {
+              ut = utauN[i];
+            } else {
+              ut = Math.sqrt(nuLaminar * Math.max(s, 1e-12));
+            }
             if (hasWestEast) {
               const xVal = xc[i];
               const dsX = xVal < lx - xVal ? xVal : lx - xVal;
@@ -378,7 +392,10 @@ export function makePrandtlMixingLength(opts: PrandtlOptions = {}): EddyViscosit
  *    with free-shear mixing-layer scale active inside BFS/FFS separated recirculation bubbles
  *    and 4-wall nearest-wall friction velocity `u_tau` in the Lid-Driven Cavity.
  */
-export function makeOptimalTurbulentClosure(kind: CaseKind): {
+export function makeOptimalTurbulentClosure(
+  kind: CaseKind,
+  topBc: TopBoundaryKind = 'wall'
+): {
   fn: EddyViscosityFn;
   label: string;
 } {
@@ -400,7 +417,7 @@ export function makeOptimalTurbulentClosure(kind: CaseKind): {
       kappa: 0.41,
       outerCapFactor: 0.072,
       separatedShearBoost: kind === 'bfs',
-      wallSides: CHANNEL_WALL_SIDES,
+      wallSides: topBc === 'slip' ? SOUTH_ONLY_WALL_SIDES : CHANNEL_WALL_SIDES,
       useWallDamping: true,
       dampingMode: 'wall_utau',
     }),

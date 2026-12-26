@@ -1,7 +1,7 @@
 ---
 title: "2D Navier–Stokes Cavity & Step Flow Lab (MAC FDM)"
-subtitle: "Lid-Driven Cavity · Backward & Forward Steps · Banded LDLᵀ Projection · Prandtl–Van Driest νₜ"
-summary: "Live in-browser 2D incompressible Navier–Stokes finite-difference simulator over a staggered MAC grid. Explores the Lid-Driven Cavity, Backward-Facing Step (ER = 2.0), and Forward-Facing Step (CR = 2.0) across Laminar and Algebraic Turbulent (νₜ) regimes with real-time streamlines, skin friction Cf(x), pressure recovery Cp(x), and literature validation."
+subtitle: "Lid-Driven Cavity · Backward & Forward Steps (Variable h/H & Free-Slip) · Banded LDLᵀ Projection · Prandtl–Van Driest νₜ"
+summary: "Live in-browser 2D incompressible Navier–Stokes finite-difference simulator over a staggered MAC grid. Explores the Lid-Driven Cavity, Backward-Facing Step, and Forward-Facing Step with variable step height h/H ∈ [0.15, 0.65], no-slip wall vs. free-slip symmetry boundaries, Laminar and Algebraic Turbulent (νₜ) regimes, real-time streamlines, skin friction Cf(x), pressure recovery Cp(x), parametric step sweeps, and literature validation."
 date: 2026-12-22
 featured: true
 status: "finished"
@@ -29,13 +29,19 @@ metrics:
 interactiveLab:
   id: "lid-driven-cavity-steps"
   title: "Live 2D Navier–Stokes Cavity & Step Flow Simulator"
-  description: "Switch live between the Lid-Driven Cavity, Backward-Facing Step (ER = 2.0), and Forward-Facing Step (CR = 2.0), sweep Reynolds numbers across Laminar and Algebraic Turbulent (νₜ) regimes, and inspect animated streamlines ψ, skin friction Cf(x), local velocity profiles u(y), wall pressure Cp(x), and published benchmark overlays."
+  description: "Switch live between the Lid-Driven Cavity, Backward-Facing Step, and Forward-Facing Step, vary step height h/H ∈ [0.15, 0.65] and top boundary condition (no-slip wall vs. free-slip symmetry), sweep Reynolds numbers across Laminar and Algebraic Turbulent (νₜ) regimes, and inspect animated streamlines ψ, skin friction Cf(x), velocity profiles u(y), wall pressure Cp(x), parametric Step Sweep trends, and published benchmark overlays."
   phase: "live"
   engine: "ts-solver"
   parameters:
     - symbol: "Case"
       name: "Canonical Geometry"
       range: "Cavity | Back Step | Forward Step"
+    - symbol: "h/H"
+      name: "Step Height Ratio"
+      range: "0.15 to 0.65 (ER / CR = 1.18 to 2.86)"
+    - symbol: "Top BC"
+      name: "Ceiling Boundary"
+      range: "No-Slip Wall | Free-Slip Symmetry"
     - symbol: "Re"
       name: "Reynolds Number"
       range: "50 to 10,000"
@@ -77,10 +83,10 @@ Toggling **Turbulent ($\nu_t$)** activates a zero-equation **Prandtl mixing-leng
 
 ---
 
-## Live Pyodide Step-Height & Free-Slip Extension (`fdm_flow`)
+## Parametric Step-Height ($h/H$) & Free-Slip Symmetry Study
 
-Directly below the real-time TypeScript simulator, the **Pyodide Live Step-Height & Free-Slip Lab** mounts the **unmodified Python package** `fdm_flow` (`public/py/fdm_flow/`, pure NumPy 2.x + SciPy `splu` / `ndimage`) inside a lazy-loaded **Pyodide ≥ 0.27 Web Worker**:
+Directly inside the unified TypeScript MAC engine, selecting **Back Step** or **Forward Step** unlocks parametric geometry and ceiling boundary controls alongside a dedicated **Step Sweep** diagnostic tab:
 
-- **Variable step height ($h/H \in [0.15, 0.65]$):** Sweeps expansion ratio $\text{ER} = H/(H-h)$ in BFS and contraction ratio $\text{CR} = H/(H-h)$ in FFS with cell-face alignment at $n_y = 20$ ($\Delta y = 0.05$) or fine resolution $n_y = 40$.
-- **Free-slip top symmetry plane vs. no-slip ceiling:** Switching between `slip` ($v = 0$, $\partial u / \partial y = 0$, paired automatically with a compatible *half-Poiseuille* inlet $u(y) = 1.5\,U_{\text{mean}}\,\eta(2-\eta)$ representing half of a symmetric $2H$ channel) and `wall` (full Poiseuille inlet matching **Gartling, 1990** and **Erturk, 2008**) reveals how top-wall shear suppresses or feeds secondary bubbles and scales pressure drop $\Delta p$ and peak velocity $u_{\max} \approx 1.5\,\text{CR}$.
-- **Session trend tracking & caching:** Every computed `(geometry, Re, h/H, top_bc, quality)` configuration is cached in memory and accumulated onto the live comparison chart (`x₁/H` and `x₁/h` for BFS; `Δp`, `u_max`, and the theoretical `1.5 · CR` curve for FFS).
+- **Variable step height ($h/H \in [0.15, 0.65]$):** Sweeps expansion ratio $\text{ER} = H/(H-h)$ in BFS and contraction ratio $\text{CR} = H/(H-h)$ in FFS ($1.18 \to 2.86$) with exact MAC cell-face alignment during both live slider previews ($n_y = 20$, $\Delta y = 0.05$) and full benchmark solves ($n_y = 40$, $\Delta y = 0.025$), scaling the convective time step $\Delta t$ automatically with $\text{CR}$ in strong contractions.
+- **Free-slip top symmetry plane vs. no-slip ceiling:** Switching between **Free-slip (symmetry)** ($v = 0$, $\partial u / \partial y = 0$, paired automatically with a compatible *half-Poiseuille* inlet $u(y) = 1.5\,U_{\text{mean}}\,\eta(2-\eta)$ representing half of a symmetric $2H$ channel) and **No-slip wall** (full Poiseuille inlet matching **Gartling, 1990** and **Erturk, 2008**) reveals how top-wall shear suppresses or feeds secondary bubbles and governs pressure drop $\Delta p$ and peak velocity $u_{\max} \to 1.5\,\text{CR}$.
+- **In-memory caching & live Step Sweep curves:** Every solved `(geometry, regime, Re, Top BC, h/H)` configuration is cached in browser memory for instant $0\text{ ms}$ recall and accumulated onto the dual-axis **Step Sweep** chart (`x₁/H` and `x₁/h` vs. $h/H$ for BFS; `Δp`, `u_max`, and the theoretical `1.5 · CR` asymptote for FFS, or batch-computed in ~1 second via **Run Sweep 0.20–0.60**).

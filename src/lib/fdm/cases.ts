@@ -4,9 +4,19 @@
  */
 
 import { createMACGrid } from './grid.ts';
-import type { BoundaryCondition, CaseSpec } from './types.ts';
+import type {
+  BoundaryCondition,
+  CaseSpec,
+  InletProfileKind,
+  TopBoundaryKind,
+} from './types.ts';
 
-function parabolicProfile(y: Float64Array, y0: number, y1: number, meanU: number): Float64Array {
+export function parabolicProfile(
+  y: Float64Array,
+  y0: number,
+  y1: number,
+  meanU: number
+): Float64Array {
   const h = y1 - y0;
   if (h <= 0.0) {
     throw new Error('Inlet channel height must be positive.');
@@ -20,6 +30,66 @@ function parabolicProfile(y: Float64Array, y0: number, y1: number, meanU: number
     }
   }
   return out;
+}
+
+/**
+ * Fully developed half-channel Poiseuille profile on [y0, y1]:
+ *   u(y) = 1.5 * meanU * eta * (2 - eta),  eta = (y - y0) / (y1 - y0)
+ * Satisfies no-slip u(y0) = 0 and free-slip du/dy(y1) = 0 with mean `meanU`
+ * and peak `1.5 * meanU` at the symmetry plane `y = y1`.
+ */
+export function halfParabolicProfile(
+  y: Float64Array,
+  y0: number,
+  y1: number,
+  meanU: number
+): Float64Array {
+  const h = y1 - y0;
+  if (h <= 0.0) {
+    throw new Error('Inlet channel height must be positive.');
+  }
+  const out = new Float64Array(y.length);
+  for (let j = 0; j < y.length; j++) {
+    const yv = y[j];
+    if (yv >= y0 && yv <= y1) {
+      const eta = (yv - y0) / h;
+      out[j] = 1.5 * meanU * eta * (2.0 - eta);
+    }
+  }
+  return out;
+}
+
+function resolveStepBcs(
+  topBc: TopBoundaryKind = 'wall',
+  inletProfile?: InletProfileKind
+): { topKind: TopBoundaryKind; profileKind: InletProfileKind } {
+  if (topBc !== 'wall' && topBc !== 'slip') {
+    throw new Error(`topBc must be 'wall' or 'slip', got '${String(topBc)}'.`);
+  }
+  if (inletProfile === undefined) {
+    return {
+      topKind: topBc,
+      profileKind: topBc === 'slip' ? 'half_poiseuille' : 'poiseuille',
+    };
+  }
+  if (inletProfile !== 'poiseuille' && inletProfile !== 'half_poiseuille') {
+    throw new Error(
+      `inletProfile must be 'poiseuille' or 'half_poiseuille', got '${String(inletProfile)}'.`
+    );
+  }
+  return { topKind: topBc, profileKind: inletProfile };
+}
+
+function computeInletProfile(
+  y: Float64Array,
+  y0: number,
+  y1: number,
+  meanU: number,
+  profileKind: InletProfileKind
+): Float64Array {
+  return profileKind === 'half_poiseuille'
+    ? halfParabolicProfile(y, y0, y1, meanU)
+    : parabolicProfile(y, y0, y1, meanU);
 }
 
 export function makeCavityCase(
@@ -60,6 +130,8 @@ export interface BfsOptions {
   inletLength?: number;
   downstreamLength?: number;
   meanInletVelocity?: number;
+  topBc?: TopBoundaryKind;
+  inletProfile?: InletProfileKind;
 }
 
 export function makeBackwardFacingStepCase(reynolds: number, opts: BfsOptions = {}): CaseSpec {
@@ -71,6 +143,7 @@ export function makeBackwardFacingStepCase(reynolds: number, opts: BfsOptions = 
   const inletLength = opts.inletLength ?? 0.0;
   const downstreamLength = opts.downstreamLength ?? 30.0;
   const meanInletVelocity = opts.meanInletVelocity ?? 1.0;
+  const { topKind, profileKind } = resolveStepBcs(opts.topBc ?? 'wall', opts.inletProfile);
 
   if (!(0.0 < stepHeight && stepHeight < channelHeight)) {
     throw new Error('stepHeight must satisfy 0 < stepHeight < channelHeight.');
@@ -101,7 +174,7 @@ export function makeBackwardFacingStepCase(reynolds: number, opts: BfsOptions = 
   }
 
   const grid = createMACGrid(nx, ny, lx, ly, solid);
-  const uIn = parabolicProfile(grid.yu, hActual, ly, meanInletVelocity);
+  const uIn = computeInletProfile(grid.yu, hActual, ly, meanInletVelocity, profileKind);
   for (let j = 0; j < jStep; j++) uIn[j] = 0.0;
 
   const targetQ = meanInletVelocity * (ly - hActual);
@@ -116,7 +189,11 @@ export function makeBackwardFacingStepCase(reynolds: number, opts: BfsOptions = 
   const west: BoundaryCondition = { kind: 'inlet', u: uIn, v: 0.0 };
   const east: BoundaryCondition = { kind: 'outlet', u: 0.0, v: 0.0 };
   const south: BoundaryCondition = { kind: 'wall', u: 0.0, v: 0.0 };
-  const north: BoundaryCondition = { kind: 'wall', u: 0.0, v: 0.0 };
+  const north: BoundaryCondition = { kind: topKind, u: 0.0, v: 0.0 };
+  const benchmarkLabel =
+    topKind === 'wall' && profileKind === 'poiseuille'
+      ? 'Gartling (1990) / Erturk (2008)'
+      : `Free-slip top BFS (${profileKind} inlet)`;
 
   return {
     kind: 'bfs',
@@ -131,15 +208,18 @@ export function makeBackwardFacingStepCase(reynolds: number, opts: BfsOptions = 
     referenceVelocity: meanInletVelocity,
     referenceLength: ly,
     metadata: {
-      benchmark: 'Gartling (1990) / Erturk (2008)',
+      benchmark: benchmarkLabel,
       reDefinition: 'U_mean · H / ν (= Re_Dh at ER = 2)',
       expansionRatio: er,
       stepHeight: hActual,
+      stepHeightRequested: stepHeight,
       channelHeight: ly,
       xStep,
       jStep,
       iStep,
       meanInletVelocity,
+      topBc: topKind,
+      inletProfile: profileKind,
     },
   };
 }
@@ -152,6 +232,8 @@ export interface FfsOptions {
   upstreamLength?: number;
   downstreamLength?: number;
   meanInletVelocity?: number;
+  topBc?: TopBoundaryKind;
+  inletProfile?: InletProfileKind;
 }
 
 export function makeForwardFacingStepCase(reynolds: number, opts: FfsOptions = {}): CaseSpec {
@@ -163,6 +245,7 @@ export function makeForwardFacingStepCase(reynolds: number, opts: FfsOptions = {
   const upstreamLength = opts.upstreamLength ?? 6.0;
   const downstreamLength = opts.downstreamLength ?? 14.0;
   const meanInletVelocity = opts.meanInletVelocity ?? 1.0;
+  const { topKind, profileKind } = resolveStepBcs(opts.topBc ?? 'wall', opts.inletProfile);
 
   if (!(0.0 < stepHeight && stepHeight < channelHeight)) {
     throw new Error('stepHeight must satisfy 0 < stepHeight < channelHeight.');
@@ -189,7 +272,7 @@ export function makeForwardFacingStepCase(reynolds: number, opts: FfsOptions = {
   }
 
   const grid = createMACGrid(nx, ny, lx, ly, solid);
-  const uIn = parabolicProfile(grid.yu, 0.0, ly, meanInletVelocity);
+  const uIn = computeInletProfile(grid.yu, 0.0, ly, meanInletVelocity, profileKind);
   const targetQ = meanInletVelocity * ly;
   let actualQ = 0.0;
   for (let j = 0; j < ny; j++) actualQ += uIn[j] * grid.dy;
@@ -199,6 +282,11 @@ export function makeForwardFacingStepCase(reynolds: number, opts: FfsOptions = {
   }
 
   const cr = ly / (ly - hActual);
+  const benchmarkLabel =
+    topKind === 'wall' && profileKind === 'poiseuille'
+      ? '2D Poiseuille FFS (Dual Separation & Poiseuille Recovery)'
+      : `Free-slip top FFS (${profileKind} inlet)`;
+
   return {
     kind: 'ffs',
     name: 'forward_facing_step',
@@ -207,22 +295,41 @@ export function makeForwardFacingStepCase(reynolds: number, opts: FfsOptions = {
     west: { kind: 'inlet', u: uIn, v: 0.0 },
     east: { kind: 'outlet', u: 0.0, v: 0.0 },
     south: { kind: 'wall', u: 0.0, v: 0.0 },
-    north: { kind: 'wall', u: 0.0, v: 0.0 },
+    north: { kind: topKind, u: 0.0, v: 0.0 },
     hasOutlet: true,
     referenceVelocity: meanInletVelocity * cr * 1.5,
     referenceLength: ly,
     metadata: {
-      benchmark: '2D Poiseuille FFS (Dual Separation & Poiseuille Recovery)',
+      benchmark: benchmarkLabel,
       reDefinition: 'U_mean,in · H / ν',
       contractionRatio: cr,
       stepHeight: hActual,
+      stepHeightRequested: stepHeight,
       channelHeight: ly,
       xStep,
       jStep,
       iStep,
       meanInletVelocity,
+      topBc: topKind,
+      inletProfile: profileKind,
     },
   };
+}
+
+/**
+ * Estimate a safe explicit AB2 convective time step for a BFS or FFS case,
+ * scaling FFS inversely with the contraction ratio `CR = H / (H - h)`.
+ */
+export function recommendedStepDt(cs: CaseSpec, cfl = 0.3, dtCap = 0.02): number {
+  const g = cs.grid;
+  const uMean = cs.metadata.meanInletVelocity ?? 1.0;
+  if (cs.kind === 'ffs') {
+    const cr = cs.metadata.contractionRatio ?? 2.0;
+    const uPeak = Math.max(1.5 * cr * uMean, 1e-6);
+    return Math.min(dtCap, (cfl * Math.min(g.dx, g.dy)) / uPeak);
+  }
+  const uPeak = Math.max(1.5 * uMean, 1e-6);
+  return Math.min(dtCap, (cfl * g.dx) / uPeak);
 }
 
 export function makeChannelCase(

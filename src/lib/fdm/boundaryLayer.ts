@@ -19,6 +19,8 @@ import type {
   FdmDiagnosticsPayload,
   FlowRegime,
   FlowResult,
+  InletProfileKind,
+  TopBoundaryKind,
   VortexCenter,
   WallCurve,
 } from './types.ts';
@@ -173,8 +175,6 @@ export function sampleCenterlineU(
   const uProf = new Float64Array(g.ny + 2);
   y[0] = 0.0;
   y[g.ny + 1] = g.ly;
-  uProf[0] = bcAt(res.caseSpec.south.u, xTarget, g.xu);
-  uProf[g.ny + 1] = bcAt(res.caseSpec.north.u, xTarget, g.xu);
 
   for (let j = 0; j < g.ny; j++) {
     y[j + 1] = g.yu[j];
@@ -182,6 +182,14 @@ export function sampleCenterlineU(
     const u1 = res.u[j * nxU + idx + 1];
     uProf[j + 1] = (1.0 - alpha) * u0 + alpha * u1;
   }
+  uProf[0] =
+    res.caseSpec.south.kind === 'slip' || res.caseSpec.south.kind === 'outlet'
+      ? uProf[1]
+      : bcAt(res.caseSpec.south.u, xTarget, g.xu);
+  uProf[g.ny + 1] =
+    res.caseSpec.north.kind === 'slip' || res.caseSpec.north.kind === 'outlet'
+      ? uProf[g.ny]
+      : bcAt(res.caseSpec.north.u, xTarget, g.xu);
   return { y, u: uProf };
 }
 
@@ -373,15 +381,23 @@ export function wallShearAndPressureAlongHorizontalWall(
   const cfOut = new Float64Array(m);
   const cpOut = new Float64Array(m);
 
+  const isFreeSlipWall =
+    (wall === 'north' && res.caseSpec.north.kind === 'slip') ||
+    (wall === 'south' && j0 === 0 && res.caseSpec.south.kind === 'slip');
+
   for (let k = 0; k < m; k++) {
     const i = validIdx[k];
     xOut[k] = xc[i];
-    const u1 = 0.5 * (res.u[j0 * nxU + i] + res.u[j0 * nxU + i + 1]);
-    const u2 = 0.5 * (res.u[j1 * nxU + i] + res.u[j1 * nxU + i + 1]);
-    // For moving lid (uWall != 0 on north wall), tau_w inward sign gives positive drag on lid
-    const dudn = (9.0 * u1 - u2 - 8.0 * uWall) / (3.0 * dy);
-    const tauW = uWall !== 0.0 ? -nuWall * dudn : nuWall * dudn;
-    cfOut[k] = 2.0 * tauW;
+    if (isFreeSlipWall) {
+      cfOut[k] = 0.0;
+    } else {
+      const u1 = 0.5 * (res.u[j0 * nxU + i] + res.u[j0 * nxU + i + 1]);
+      const u2 = 0.5 * (res.u[j1 * nxU + i] + res.u[j1 * nxU + i + 1]);
+      // For moving lid (uWall != 0 on north wall), tau_w inward sign gives positive drag on lid
+      const dudn = (9.0 * u1 - u2 - 8.0 * uWall) / (3.0 * dy);
+      const tauW = uWall !== 0.0 ? -nuWall * dudn : nuWall * dudn;
+      cfOut[k] = 2.0 * tauW;
+    }
     // Extrapolate cell-centered pressure to wall face (dp/dn = 0 -> p_wall = p[j0, i]), Cp = 2*(p - pRef)
     cpOut[k] = 2.0 * (res.p[j0 * nx + i] - pRef);
   }
@@ -420,13 +436,84 @@ export function computeChannelMassBalance(res: FlowResult): {
   return { qIn, qOut, relError };
 }
 
-export function extractBfsMetrics(res: FlowResult) {
+function resolveCaseTopAndProfile(res: FlowResult): {
+  topBc: TopBoundaryKind;
+  inletProfile: InletProfileKind;
+} {
+  const meta = res.caseSpec.metadata;
+  const topBc: TopBoundaryKind =
+    meta.topBc ?? (res.caseSpec.north.kind === 'slip' ? 'slip' : 'wall');
+  const inletProfile: InletProfileKind =
+    meta.inletProfile ?? (topBc === 'slip' ? 'half_poiseuille' : 'poiseuille');
+  return { topBc, inletProfile };
+}
+
+function expectedOutletVelocity(
+  eta: number,
+  uMeanOut: number,
+  inletProfile: InletProfileKind
+): number {
+  return inletProfile === 'half_poiseuille'
+    ? 1.5 * uMeanOut * eta * (2.0 - eta)
+    : 6.0 * uMeanOut * eta * (1.0 - eta);
+}
+
+function outletCfTheory(
+  uMeanOut: number,
+  hOut: number,
+  reynolds: number,
+  inletProfile: InletProfileKind
+): number {
+  const coeff = inletProfile === 'half_poiseuille' ? 6.0 : 12.0;
+  return (coeff * uMeanOut) / (hOut * reynolds);
+}
+
+function channelPressureDrop(res: FlowResult): number {
+  const g = res.caseSpec.grid;
+  const { nx, ny, fluidMask } = g;
+  let sumIn = 0.0;
+  let cntIn = 0;
+  let sumOut = 0.0;
+  let cntOut = 0;
+  for (let j = 0; j < ny; j++) {
+    if (fluidMask[j * nx]) {
+      sumIn += res.p[j * nx];
+      cntIn++;
+    }
+    if (fluidMask[j * nx + nx - 1]) {
+      sumOut += res.p[j * nx + nx - 1];
+      cntOut++;
+    }
+  }
+  const pIn = cntIn > 0 ? sumIn / cntIn : 0.0;
+  const pOut = cntOut > 0 ? sumOut / cntOut : 0.0;
+  return pIn - pOut;
+}
+
+function maxFloat64(arr: Float64Array): number {
+  let m = -Infinity;
+  for (let k = 0; k < arr.length; k++) {
+    if (arr[k] > m) m = arr[k];
+  }
+  return Number.isFinite(m) ? m : 0.0;
+}
+
+function minFloat64(arr: Float64Array): number {
+  let m = Infinity;
+  for (let k = 0; k < arr.length; k++) {
+    if (arr[k] < m) m = arr[k];
+  }
+  return Number.isFinite(m) ? m : 0.0;
+}
+
+export function extractBfsMetrics(res: FlowResult, precomputedPsi?: Float64Array) {
   const meta = res.caseSpec.metadata;
   const g = res.caseSpec.grid;
   const hChan = meta.channelHeight ?? g.ly;
   const hStep = meta.stepHeight ?? 0.5 * g.ly;
   const xStep = meta.xStep ?? 0.0;
   const uMeanIn = meta.meanInletVelocity ?? res.caseSpec.referenceVelocity;
+  const { topBc, inletProfile } = resolveCaseTopAndProfile(res);
 
   const south = wallShearAndPressureAlongHorizontalWall(res, 'south', 0);
   const xsMask: number[] = [];
@@ -441,22 +528,27 @@ export function extractBfsMetrics(res: FlowResult) {
   const primary = reattachS.filter((xr) => xr - xStep > 0.3 * hStep);
   const x1 = primary.length > 0 ? primary[0] - xStep : null;
 
-  const north = wallShearAndPressureAlongHorizontalWall(res, 'north', g.ny - 1);
-  const xnMask: number[] = [];
-  const cfnMask: number[] = [];
-  for (let k = 0; k < north.x.length; k++) {
-    if (north.x[k] > xStep + g.dx) {
-      xnMask.push(north.x[k]);
-      cfnMask.push(north.cf[k]);
+  // Upper-wall separation bubble only exists when north is a no-slip wall
+  let x2: number | null = null;
+  let x3: number | null = null;
+  if (topBc === 'wall') {
+    const north = wallShearAndPressureAlongHorizontalWall(res, 'north', g.ny - 1);
+    const xnMask: number[] = [];
+    const cfnMask: number[] = [];
+    for (let k = 0; k < north.x.length; k++) {
+      if (north.x[k] > xStep + g.dx) {
+        xnMask.push(north.x[k]);
+        cfnMask.push(north.cf[k]);
+      }
     }
+    const xnArr = new Float64Array(xnMask);
+    const cfnArr = new Float64Array(cfnMask);
+    const sepN = zeroCrossings(xnArr, cfnArr, 'pos_to_neg');
+    const reattN = zeroCrossings(xnArr, cfnArr, 'neg_to_pos');
+    x2 = sepN.length > 0 ? sepN[0] - xStep : null;
+    const x3Cand = x2 !== null ? reattN.filter((xr) => xr - xStep > x2!) : [];
+    x3 = x3Cand.length > 0 ? x3Cand[0] - xStep : null;
   }
-  const xnArr = new Float64Array(xnMask);
-  const cfnArr = new Float64Array(cfnMask);
-  const sepN = zeroCrossings(xnArr, cfnArr, 'pos_to_neg');
-  const reattN = zeroCrossings(xnArr, cfnArr, 'neg_to_pos');
-  const x2 = sepN.length > 0 ? sepN[0] - xStep : null;
-  const x3Cand = x2 !== null ? reattN.filter((xr) => xr - xStep > x2) : [];
-  const x3 = x3Cand.length > 0 ? x3Cand[0] - xStep : null;
 
   const { relError } = computeChannelMassBalance(res);
 
@@ -465,26 +557,36 @@ export function extractBfsMetrics(res: FlowResult) {
   let sumSq = 0.0;
   for (let j = 0; j < g.ny; j++) {
     const eta = g.yu[j] / hChan;
-    const uPois = 6.0 * uMeanOut * eta * (1.0 - eta);
+    const uPois = expectedOutletVelocity(eta, uMeanOut, inletProfile);
     const diff = res.u[j * nxU + g.nx] - uPois;
     sumSq += diff * diff;
   }
   const poisRmse = Math.sqrt(sumSq / g.ny);
+  const psi = precomputedPsi ?? computeStreamfunction(res);
+  const expansionRatio = meta.expansionRatio ?? hChan / (hChan - hStep);
+  const isErturkGeometry = topBc === 'wall' && Math.abs(hStep / hChan - 0.5) < 0.01;
 
   return {
     x1OverH: x1 !== null ? x1 / hChan : null,
     x1OverStep: x1 !== null ? x1 / hStep : null,
     x2OverH: x2 !== null ? x2 / hChan : null,
     x3OverH: x3 !== null ? x3 / hChan : null,
-    erturkRef: interpolateErturkX1OverStep(res.caseSpec.reynolds),
+    erturkRef: isErturkGeometry ? interpolateErturkX1OverStep(res.caseSpec.reynolds) : null,
+    pressureDrop: channelPressureDrop(res),
+    uMax: maxFloat64(res.u),
+    psiMin: minFloat64(psi),
+    cfOutletTheory: outletCfTheory(uMeanOut, hChan, res.caseSpec.reynolds, inletProfile),
     massErrorRel: relError,
     outletPoiseuilleRmse: poisRmse,
     stepHeight: hStep,
+    expansionRatio,
     xStep,
+    topBc,
+    inletProfile,
   };
 }
 
-export function extractFfsMetrics(res: FlowResult) {
+export function extractFfsMetrics(res: FlowResult, precomputedPsi?: Float64Array) {
   const meta = res.caseSpec.metadata;
   const g = res.caseSpec.grid;
   const hChan = meta.channelHeight ?? g.ly;
@@ -493,6 +595,7 @@ export function extractFfsMetrics(res: FlowResult) {
   const jStep = meta.jStep ?? 0;
   const iStep = meta.iStep ?? 0;
   const uMeanIn = meta.meanInletVelocity ?? 1.0;
+  const { topBc, inletProfile } = resolveCaseTopAndProfile(res);
 
   const south = wallShearAndPressureAlongHorizontalWall(res, 'south', 0);
   const xUp: number[] = [];
@@ -541,20 +644,46 @@ export function extractFfsMetrics(res: FlowResult) {
   const count = g.ny - jStep;
   for (let j = jStep; j < g.ny; j++) {
     const eta = (g.yu[j] - hStep) / hOut;
-    const uPois = 6.0 * uMeanOut * eta * (1.0 - eta);
+    const uPois = expectedOutletVelocity(eta, uMeanOut, inletProfile);
     const diff = res.u[j * nxU + g.nx] - uPois;
     sumSq += diff * diff;
   }
   const poisRmse = count > 0 ? Math.sqrt(sumSq / count) : 0.0;
 
+  const psi = precomputedPsi ?? computeStreamfunction(res);
+  let psiMinUpstream = 0.0;
+  for (let j = 0; j <= g.ny; j++) {
+    const row = j * nxU;
+    for (let i = 0; i <= Math.min(iStep, g.nx); i++) {
+      if (psi[row + i] < psiMinUpstream) psiMinUpstream = psi[row + i];
+    }
+  }
+  let psiMinTop = 0.0;
+  for (let j = jStep; j <= g.ny; j++) {
+    const row = j * nxU;
+    for (let i = Math.max(0, iStep); i <= g.nx; i++) {
+      if (psi[row + i] < psiMinTop) psiMinTop = psi[row + i];
+    }
+  }
+  const contractionRatio = meta.contractionRatio ?? hChan / hOut;
+
   return {
     xSepUpstreamOverStep: xSepUp !== null ? xSepUp / hStep : null,
     yReattachStepOverStep: yReatt !== null ? yReatt / hStep : null,
     xReattachTopOverStep: xReattTop !== null ? xReattTop / hStep : null,
+    pressureDrop: channelPressureDrop(res),
+    uMax: maxFloat64(res.u),
+    psiMin: minFloat64(psi),
+    psiMinUpstream,
+    psiMinTop,
+    cfOutletTheory: outletCfTheory(uMeanOut, hOut, res.caseSpec.reynolds, inletProfile),
     massErrorRel: relError,
     outletPoiseuilleRmse: poisRmse,
     stepHeight: hStep,
+    contractionRatio,
     xStep,
+    topBc,
+    inletProfile,
   };
 }
 
@@ -628,10 +757,13 @@ export function buildDiagnosticsPayload(
     if (v > psiMax) psiMax = v;
   }
 
+  const { topBc, inletProfile } = resolveCaseTopAndProfile(res);
+
   // Reference inlet pressure for channel/steps so Cp(x) starts cleanly near 0 at inlet/step
   let pRef = 0.0;
   if (res.caseSpec.kind === 'bfs') {
-    const jMid = Math.min(ny - 1, Math.round(0.75 * ny));
+    const jStepBfs = res.caseSpec.metadata.jStep ?? Math.floor(0.5 * ny);
+    const jMid = Math.min(ny - 1, Math.max(jStepBfs, Math.floor(0.5 * (jStepBfs + ny))));
     pRef = res.p[jMid * nx];
   } else if (res.caseSpec.kind === 'ffs') {
     const jMid = Math.floor(0.5 * ny);
@@ -691,7 +823,7 @@ export function buildDiagnosticsPayload(
   } else if (kind === 'bfs') {
     primaryWall = wallShearAndPressureAlongHorizontalWall(res, 'south', 0, 0.0, pRef);
     secondaryWall = wallShearAndPressureAlongHorizontalWall(res, 'north', ny - 1, 0.0, pRef);
-    bfsMetrics = extractBfsMetrics(res);
+    bfsMetrics = extractBfsMetrics(res, psi);
 
     const hChan = res.caseSpec.metadata.channelHeight ?? g.ly;
     const hStep = res.caseSpec.metadata.stepHeight ?? 0.5 * g.ly;
@@ -705,7 +837,11 @@ export function buildDiagnosticsPayload(
       yOut[j + 1] = g.yu[j];
       uOut[j + 1] = res.u[j * nxU + nx];
       const eta = g.yu[j] / hChan;
-      uAna[j + 1] = 6.0 * uMeanOut * eta * (1.0 - eta);
+      uAna[j + 1] = expectedOutletVelocity(eta, uMeanOut, inletProfile);
+    }
+    if (topBc === 'slip') {
+      uOut[ny + 1] = res.u[(ny - 1) * nxU + nx];
+      uAna[ny + 1] = expectedOutletVelocity(1.0, uMeanOut, inletProfile);
     }
     outletProfile = { y: yOut, u: uOut, uAnalytical: uAna };
   } else {
@@ -716,7 +852,7 @@ export function buildDiagnosticsPayload(
     if (jStep > 0) {
       stepTopWall = wallShearAndPressureAlongHorizontalWall(res, 'south', jStep, 0.0, pRef);
     }
-    ffsMetrics = extractFfsMetrics(res);
+    ffsMetrics = extractFfsMetrics(res, psi);
 
     const hChan = res.caseSpec.metadata.channelHeight ?? g.ly;
     const hStep = res.caseSpec.metadata.stepHeight ?? 0.5 * g.ly;
@@ -733,7 +869,11 @@ export function buildDiagnosticsPayload(
       yOut[idx] = g.yu[j];
       uOut[idx] = res.u[j * nxU + nx];
       const eta = (g.yu[j] - hStep) / hOut;
-      uAna[idx] = 6.0 * uMeanOut * eta * (1.0 - eta);
+      uAna[idx] = expectedOutletVelocity(eta, uMeanOut, inletProfile);
+    }
+    if (topBc === 'slip') {
+      uOut[m - 1] = res.u[(ny - 1) * nxU + nx];
+      uAna[m - 1] = expectedOutletVelocity(1.0, uMeanOut, inletProfile);
     }
     outletProfile = { y: yOut, u: uOut, uAnalytical: uAna };
   }
@@ -741,6 +881,8 @@ export function buildDiagnosticsPayload(
   return {
     kind,
     regime,
+    topBc,
+    inletProfile,
     closureLabel,
     reynolds: res.caseSpec.reynolds,
     nx,
