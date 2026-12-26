@@ -4,7 +4,8 @@ export const SITE = {
   siteUrl: 'https://jpescudero.github.io',
   title: 'Jorge Pérez Escudero — Aeronautical Engineer',
   headline: 'Aeronautical Engineer',
-  shortBio: 'Aeronautical Engineer. Fast, validated browser simulators for engineering order-of-magnitude estimates.',
+  shortBio:
+    'Aeronautical Engineer. Personal space showcasing engineering projects built for fast, high-fidelity live trade studies and order-of-magnitude engineering judgement.',
   location: 'Madrid, Spain',
   links: {
     github: 'https://github.com/Jpescudero',

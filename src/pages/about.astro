@@ -5,7 +5,7 @@ import { SITE } from '@/config/site';
 
 <BaseLayout
   title={`About — ${SITE.name}`}
-  description={`${SITE.name} — ${SITE.headline}. Fast, validated browser simulators for engineering order-of-magnitude estimates.`}
+  description={`${SITE.name} — ${SITE.headline}. Personal space showcasing engineering projects built for fast, high-fidelity live trade studies and order-of-magnitude engineering judgement.`}
 >
   <div class="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-10">
     <!-- Minimal Editorial Header -->
@@ -30,11 +30,21 @@ import { SITE } from '@/config/site';
 
       <div class="mt-6 h-px w-full max-w-lg bg-[var(--border-strong)]" data-draw-line></div>
 
-      <p class="mt-6 max-w-2xl text-sm leading-relaxed text-[var(--fg-secondary)] sm:text-base" data-hero-fade>
-        This page is built for running quick order-of-magnitude estimates—a kind of fast, validated AI grounded in real
-        physics rather than guesswork. It hosts my numerical solvers as live, interactive browser simulators alongside
-        their verified Python repositories and Jupyter Notebooks.
-      </p>
+      <div class="mt-6 max-w-2xl space-y-4 text-sm leading-relaxed text-[var(--fg-secondary)] sm:text-base" data-hero-fade>
+        <p>
+          This is a personal space showcasing engineering projects built for fast, high-fidelity live trade studies.
+          The goal is to keep the physics as realistic as possible while making each solver agile enough to sweep
+          parameters with sliders, compare cases in seconds, and feed deeper downstream analysis—something that is
+          still hard to get reliably in seconds by prompting AI from scratch every time.
+        </p>
+        <p>
+          Above all, it is about grasping the order of magnitude behind what is happening to support sound engineering
+          judgement. Each interactive browser simulator is paired with its verified Python repository and notebooks,
+          where the governing equations and theoretical derivations remain preserved. Building this used to be
+          unthinkable because of the sheer amount of coding required; making it real today lets us step up to
+          higher-level engineering reasoning.
+        </p>
+      </div>
     </section>
 
     <!-- Direct Contact -->
